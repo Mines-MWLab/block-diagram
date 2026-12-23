@@ -42,7 +42,7 @@ RF and control / DC ports can be mixed. The ports of a "Generic block" accept an
   run `python tools/build_library.py`. It writes `js/library.js`, so the web version gets the same component. New symbols go
   into `desktop/glyphs.py` and travel the same way. A `.bdg` file holds its own copy of every block, so old diagrams never change.
 - **Routing:** `js/routing.js` is a translation of `desktop/routing.py`. Change both.
-- **Try the web version locally:** `python -m http.server` in this folder, then open http://localhost:8000.
+- **Use the web version locally:** double-click `index.html`. It needs no server and no internet.
 - **Publish:** push to `main`, GitHub Pages does the rest.
 
 This repository is public. Do not add diagrams of real setups to it.

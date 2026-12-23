@@ -1,6 +1,7 @@
-"""Write js/library.js (components and symbols of the web version) from desktop/components.py and desktop/glyphs.py.
+"""Write js/library.js (components, symbols and example of the web version) from desktop/components.py,
+desktop/glyphs.py and examples/self_heterodyne_example.bdg.
 
-Run it after changing either of those two files, with a Python that has PyQt5:
+Run it after changing any of those files, with a Python that has PyQt5:
 
     python tools/build_library.py
 """
@@ -99,7 +100,7 @@ def symbol(function):
 def main():
     names = ("DOMAINS", "DOMAIN_SHAPE", "SHAPES", "PORT_KINDS", "SIDES", "DIRECTIONS", "WIRE_KINDS", "LIBRARY",
              "GENERIC_DOMAIN")
-    lines = ["// Made by tools/build_library.py from desktop/components.py and desktop/glyphs.py. Do not edit by hand.",
+    lines = ["// Made by tools/build_library.py from desktop/ and examples/. Do not edit by hand.",
              '"use strict";']
     for name in names:
         lines.append("const %s = %s;" % (name, json.dumps(getattr(components, name), ensure_ascii=False, indent=1)))
@@ -107,6 +108,8 @@ def main():
     lines.append("const DIRECTIONAL = new Set(%s);" % json.dumps(sorted(glyphs.DIRECTIONAL)))
     lines.append("const GLYPHS = %s;" % json.dumps({k: symbol(f) for k, f in sorted(glyphs.GLYPHS.items())},
                                                     ensure_ascii=False, indent=1))
+    with open(os.path.join(ROOT, "examples", "self_heterodyne_example.bdg"), encoding="utf-8") as f:
+        lines.append("const EXAMPLE = %s;" % json.dumps(json.load(f), ensure_ascii=False))
     with open(os.path.join(ROOT, "js", "library.js"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print("%d components, %d symbols" % (sum(map(len, components.LIBRARY.values())), len(glyphs.GLYPHS)))

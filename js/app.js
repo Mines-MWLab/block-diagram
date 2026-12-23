@@ -824,14 +824,7 @@ const COMMANDS = {
   resetRoute,
   help() { $("help").showModal(); },
   async example() {
-    if (!await mayDiscard()) return;
-    try {
-      const answer = await fetch("examples/self_heterodyne_example.bdg");
-      if (!answer.ok) throw new Error("The example could not be loaded.");
-      reset(parseFile(await answer.text()));
-    } catch (error) {
-      await ask(error.message, { ok: "OK" });
-    }
+    if (await mayDiscard()) reset(checkContent(EXAMPLE));
   },
 };
 
