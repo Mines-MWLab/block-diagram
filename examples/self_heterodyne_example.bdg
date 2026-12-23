@@ -1,0 +1,681 @@
+{
+ "format": "piclab-block-diagram",
+ "version": 1,
+ "saved": "2026-12-23 12:07:09",
+ "title": "Example: delayed self-heterodyne linewidth measurement",
+ "description": "A made-up textbook setup that shows what the editor can do. None of the devices, settings or values describe a real bench.",
+ "blocks": [
+  {
+   "type": "Frame",
+   "title": "Interferometer",
+   "note": "",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "frame",
+   "glyph": "",
+   "x": -130,
+   "y": -10,
+   "w": 620,
+   "h": 360,
+   "angle": 0,
+   "mirror": false,
+   "ports": [],
+   "id": "b1"
+  },
+  {
+   "type": "Laser",
+   "title": "Laser",
+   "note": "Example laser\n1550 nm",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "laser",
+   "x": -740,
+   "y": 0,
+   "w": 160,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    },
+    {
+     "id": "p2",
+     "name": "drive",
+     "kind": "dc",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p3",
+     "name": "mod",
+     "kind": "dc",
+     "side": "B",
+     "dir": "in"
+    }
+   ],
+   "id": "b2"
+  },
+  {
+   "type": "Optical isolator",
+   "title": "Optical isolator",
+   "note": "",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "isolator",
+   "x": -560,
+   "y": 0,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b3"
+  },
+  {
+   "type": "Optical splitter 1x2",
+   "title": "Optical splitter 1x2",
+   "note": "50 / 50",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "split",
+   "x": -360,
+   "y": 0,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    },
+    {
+     "id": "p3",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b4"
+  },
+  {
+   "type": "Acousto-optic modulator",
+   "title": "Acousto-optic modulator",
+   "note": "Shift: 100 MHz",
+   "show_note": true,
+   "domain": "eo",
+   "shape": "rounded",
+   "glyph": "aom",
+   "x": -130,
+   "y": -80,
+   "w": 120,
+   "h": 60,
+   "angle": 180,
+   "mirror": true,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    },
+    {
+     "id": "p3",
+     "name": "RF",
+     "kind": "rf",
+     "side": "T",
+     "dir": "in"
+    }
+   ],
+   "id": "b5"
+  },
+  {
+   "type": "Fiber spool / delay",
+   "title": "Fiber spool / delay",
+   "note": "Example: 10 km",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "spool",
+   "x": -210,
+   "y": 100,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b6"
+  },
+  {
+   "type": "Polarization controller",
+   "title": "Polarization controller",
+   "note": "",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "polctrl",
+   "x": -40,
+   "y": 100,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b7"
+  },
+  {
+   "type": "Optical combiner 2x1",
+   "title": "Optical combiner 2x1",
+   "note": "50 / 50",
+   "show_note": true,
+   "domain": "optical",
+   "shape": "rounded",
+   "glyph": "combine",
+   "x": 100,
+   "y": 0,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p3",
+     "name": "",
+     "kind": "opt",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b8"
+  },
+  {
+   "type": "Photodetector",
+   "title": "Photodetector",
+   "note": "Example detector",
+   "show_note": true,
+   "domain": "eo",
+   "shape": "rounded",
+   "glyph": "pd",
+   "x": 300,
+   "y": 0,
+   "w": 160,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "opt",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "RF",
+     "kind": "rf",
+     "side": "R",
+     "dir": "out"
+    },
+    {
+     "id": "p3",
+     "name": "DC",
+     "kind": "dc",
+     "side": "B",
+     "dir": "out"
+    }
+   ],
+   "id": "b9"
+  },
+  {
+   "type": "Low noise amplifier (LNA)",
+   "title": "Low noise amplifier (LNA)",
+   "note": "20 dB",
+   "show_note": true,
+   "domain": "rf",
+   "shape": "rect",
+   "glyph": "amp",
+   "x": 500,
+   "y": 0,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "rf",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b10"
+  },
+  {
+   "type": "RF spectrum analyzer",
+   "title": "RF spectrum analyzer",
+   "note": "Center 100 MHz",
+   "show_note": true,
+   "domain": "rf",
+   "shape": "rect",
+   "glyph": "spectrum",
+   "x": 700,
+   "y": 0,
+   "w": 120,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    }
+   ],
+   "id": "b11"
+  },
+  {
+   "type": "Oscilloscope",
+   "title": "Oscilloscope",
+   "note": "DC level",
+   "show_note": true,
+   "domain": "rf",
+   "shape": "rect",
+   "glyph": "scope",
+   "x": 520,
+   "y": 160,
+   "w": 160,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "CH1",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "CH2",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p3",
+     "name": "CH3",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p4",
+     "name": "CH4",
+     "kind": "rf",
+     "side": "L",
+     "dir": "in"
+    }
+   ],
+   "id": "b12"
+  },
+  {
+   "type": "Signal generator",
+   "title": "Signal generator",
+   "note": "100 MHz, 0 dBm",
+   "show_note": true,
+   "domain": "rf",
+   "shape": "rect",
+   "glyph": "sine",
+   "x": -130,
+   "y": -300,
+   "w": 160,
+   "h": 60,
+   "angle": 90,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "",
+     "kind": "rf",
+     "side": "B",
+     "dir": "out"
+    },
+    {
+     "id": "p2",
+     "name": "ref",
+     "kind": "rf",
+     "side": "T",
+     "dir": "in"
+    }
+   ],
+   "id": "b13"
+  },
+  {
+   "type": "Laser controller",
+   "title": "Laser controller",
+   "note": "",
+   "show_note": true,
+   "domain": "control",
+   "shape": "rect",
+   "glyph": "box",
+   "x": -970,
+   "y": 0,
+   "w": 160,
+   "h": 60,
+   "angle": 0,
+   "mirror": false,
+   "ports": [
+    {
+     "id": "p1",
+     "name": "in",
+     "kind": "dc",
+     "side": "L",
+     "dir": "in"
+    },
+    {
+     "id": "p2",
+     "name": "",
+     "kind": "dc",
+     "side": "R",
+     "dir": "out"
+    }
+   ],
+   "id": "b14"
+  }
+ ],
+ "wires": [
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w1",
+   "a": [
+    "b14",
+    "p2"
+   ],
+   "b": [
+    "b2",
+    "p2"
+   ],
+   "kind": "dc"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w2",
+   "a": [
+    "b2",
+    "p1"
+   ],
+   "b": [
+    "b3",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w3",
+   "a": [
+    "b3",
+    "p2"
+   ],
+   "b": [
+    "b4",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w4",
+   "a": [
+    "b4",
+    "p2"
+   ],
+   "b": [
+    "b5",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w5",
+   "a": [
+    "b4",
+    "p3"
+   ],
+   "b": [
+    "b6",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w6",
+   "a": [
+    "b6",
+    "p2"
+   ],
+   "b": [
+    "b7",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w7",
+   "a": [
+    "b5",
+    "p2"
+   ],
+   "b": [
+    "b8",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w8",
+   "a": [
+    "b7",
+    "p2"
+   ],
+   "b": [
+    "b8",
+    "p2"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w9",
+   "a": [
+    "b8",
+    "p3"
+   ],
+   "b": [
+    "b9",
+    "p1"
+   ],
+   "kind": "fiber"
+  },
+  {
+   "arrow": "forward",
+   "note": "RF drive",
+   "via": [],
+   "id": "w10",
+   "a": [
+    "b13",
+    "p1"
+   ],
+   "b": [
+    "b5",
+    "p3"
+   ],
+   "kind": "rf"
+  },
+  {
+   "arrow": "forward",
+   "note": "Beat note",
+   "via": [],
+   "id": "w11",
+   "a": [
+    "b9",
+    "p2"
+   ],
+   "b": [
+    "b10",
+    "p1"
+   ],
+   "kind": "rf"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w12",
+   "a": [
+    "b10",
+    "p2"
+   ],
+   "b": [
+    "b11",
+    "p1"
+   ],
+   "kind": "rf"
+  },
+  {
+   "arrow": "forward",
+   "note": "",
+   "via": [],
+   "id": "w13",
+   "a": [
+    "b9",
+    "p3"
+   ],
+   "b": [
+    "b12",
+    "p1"
+   ],
+   "kind": "dc"
+  }
+ ]
+}

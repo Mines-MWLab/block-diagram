@@ -1,0 +1,71 @@
+:root { color-scheme: light; --line: #D5D9E0; --panel: #F6F7F9; --ink: #1E1E1E; --soft: #5B6270; --accent: #E08A00; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; color: var(--ink); background: var(--panel);
+  font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, select, input:not([type=checkbox]), textarea { border: 1px solid var(--line); border-radius: 4px; background: white; padding: 4px 8px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#sheet:focus-visible { outline: none; }
+h2 { font-size: 14px; margin: 0; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+#name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toolbar { display: flex; flex-wrap: wrap; gap: 4px; }
+#toolbar i { width: 1px; margin: 2px 4px; background: var(--line); }
+
+main { flex: 1; min-height: 0; display: flex; }
+aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
+#palette { width: 270px; border-right: 1px solid var(--line); padding: 8px; gap: 8px; }
+#families { display: flex; gap: 3px; }
+#families button { flex: auto; padding: 3px; font-size: 12px; }
+#library { flex: 1; overflow-y: auto; background: white; border: 1px solid var(--line); border-radius: 4px; position: relative; }
+#library h3 { margin: 0; padding: 4px 8px; font-size: 13px; position: sticky; top: 0; }
+#library div { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: grab; user-select: none; }
+#library div:hover { background: var(--panel); }
+#library svg { flex: none; }
+
+#stage { flex: 1; min-width: 0; position: relative; background: white; overflow: hidden; }
+#sheet { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+#sheet text { pointer-events: none; }
+#sheet .block { cursor: default; }
+#sheet .corner { cursor: nwse-resize; }
+#sheet .port { cursor: crosshair; }
+#sheet .port:hover .dot { transform: scale(1.9); }
+#sheet.pan { cursor: grab; }
+#hint { position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; font-size: 15px; color: var(--soft); pointer-events: none; }
+
+#properties { width: 330px; border-left: 1px solid var(--line); padding: 10px; overflow-y: auto; }
+#properties section { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+#properties label { display: flex; flex-direction: column; gap: 3px; color: var(--soft); }
+#properties label > * { color: var(--ink); }
+#properties textarea { resize: vertical; }
+#properties label.tall textarea { min-height: 110px; }
+#page-diagram label.tall textarea { min-height: 240px; }
+#properties label.row { flex-direction: row; align-items: center; gap: 8px; }
+#properties label.row select { flex: 1; margin-left: auto; max-width: 220px; }
+#properties p { margin: 0; white-space: pre-line; }
+#ports { border-collapse: collapse; width: 100%; table-layout: fixed; }
+#ports th { text-align: left; font-weight: 400; color: var(--soft); }
+#ports th:first-child { width: 22%; }
+#ports th:last-child { width: 48px; }
+#ports input, #ports select { width: 100%; padding: 3px 2px; }
+#ports td { padding: 1px; white-space: nowrap; }
+#ports td button { padding: 2px 5px; }
+
+footer { min-height: 26px; padding: 4px 10px; border-top: 1px solid var(--line); color: var(--soft); }
+#context { position: fixed; z-index: 5; margin: 0; padding: 4px; background: white; border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 4px 16px #0002; display: flex; flex-direction: column; }
+#context button { border: 0; text-align: left; padding: 5px 16px; }
+#context button:hover { background: var(--panel); }
+dialog { border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; max-width: 620px; }
+dialog p { white-space: pre-line; }
+dialog::backdrop { background: #0004; }
+dialog table { border-collapse: collapse; margin-bottom: 14px; }
+dialog th { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; font-weight: 600; white-space: nowrap; }
+dialog td { padding: 4px 0; }
+.buttons { display: flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 1000px) { #palette { width: 200px; } #properties { width: 250px; } #families { flex-wrap: wrap; } }
