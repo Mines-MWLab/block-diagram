@@ -794,6 +794,31 @@ function startBend(event, wire) {
   };
 }
 
+/** Drag the title that stands next to a block. With several blocks selected they all move, as anywhere else on a block. */
+function startCaption(event, block) {
+  if (event.ctrlKey || event.metaKey || (selection.size > 1 && selection.has(block.d.id))) return startMove(event, block);
+  const [x, y] = toSheet(event), c = block.caption, at = [c.x + c.w / 2, c.y + c.h / 2];
+  let moved = false;
+  select([block.d.id]);
+  return {
+    move(e) {
+      const [u, v] = toSheet(e);
+      if (!moved && Math.hypot(u - x, v - y) * view.scale < 4) return;
+      moved = true;
+      block.d.titleAt = [Math.round(at[0] + u - x), Math.round(at[1] + v - y)];
+      block.rebuild();
+      render();
+    },
+    end() { if (moved) finishChange(); },
+  };
+}
+
+function resetTitle() {
+  delete single().d.titleAt;
+  single().rebuild();
+  finishChange();
+}
+
 /** Drag the label of a connection. A click selects the connection. */
 function startLabel(event, wire) {
   if (event.ctrlKey || event.metaKey) return startBend(event, wire);
@@ -894,6 +919,7 @@ sheet.addEventListener("pointerdown", event => {
     const item = itemAt(event.target), port = event.target.closest("[data-port]");
     if (event.target.dataset.corner) drag = startResize(item);
     else if (port) drag = startWire(item.ports.get(port.dataset.port));
+    else if (event.target.dataset.caption) drag = startCaption(event, item);
     else if (item instanceof Block) drag = startMove(event, item);
     else if (event.target.dataset.label) drag = startLabel(event, item);
     else if (item instanceof Wire) drag = startBend(event, item);
@@ -1063,6 +1089,7 @@ function showSnapping(label) {
 /** Which fields the panel has for this block: circuit parts and circuits have their own. */
 function showFields(block) {
   const { d } = block, part = Boolean(d.part && PARTS[d.part].ports), circuit = Boolean(d.circuit);
+  $("reset-title").hidden = !(d.titleAt && block.caption);
   $("title-label").textContent = part ? "Name" : "Title";
   $("note-label").textContent = part ? "Value" : "Note";
   $("block-note").placeholder = part ? "10 kΩ, 100 nF, 9 V, part number ..." : "Make and model, settings, serial number ...";
@@ -1280,6 +1307,7 @@ function resetRoute() {
 }
 $("reset-route").addEventListener("click", resetRoute);
 $("reset-label").addEventListener("click", resetLabel);
+$("reset-title").addEventListener("click", resetTitle);
 $("label-turn").addEventListener("change", () => turnLabel(single(), Number($("label-turn").value)));
 
 // ---------------------------------------------------------------- files
@@ -1622,7 +1650,7 @@ const COMMANDS = {
   copy() { document.execCommand("copy"); },
   paste() { if (clipboard) insert(checkContent(JSON.parse(clipboard))); else say("Use Ctrl+V to paste from another tab."); },
   editNote: focusNote,
-  resetRoute, resetLabel,
+  resetRoute, resetLabel, resetTitle,
   help() { $("help").showModal(); },
   example() {
     addTab(checkContent(EXAMPLE));
@@ -1719,6 +1747,7 @@ sheet.addEventListener("contextmenu", event => {
   const entries = !item ? { paste: "Paste", selectAll: "Select all", fit: "Fit diagram" } : {
     ...(single() && { editNote: "Edit note" }),
     ...(item instanceof Wire && item.d.via.length && single() && { resetRoute: "Reset route" }),
+    ...(single() && item instanceof Block && item.d.titleAt && item.caption && { resetTitle: "Reset title position" }),
     ...(item instanceof Wire && item.labelBox && single() && { rotate: "Rotate label" }),
     ...(item instanceof Wire && item.d.label && single() && { resetLabel: "Reset label position" }),
     ...(single() && item instanceof Block && item.d.circuit && { editCircuit: "Edit circuit" }),

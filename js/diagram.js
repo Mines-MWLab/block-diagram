@@ -194,6 +194,7 @@ class Block {
     if (this.look) {
       this.sizeLine(sides, labelRoom);
       this.placeCaption(sides, note);
+      this.shiftCaption();
     } else if (d.shape === "frame") {
       this.h = Math.max(Math.trunc(d.h), 40);
       this.titleLines = wrap(d.title, "title", this.w - 16);
@@ -269,6 +270,7 @@ class Block {
       [c.x, c.y, c.align] = { L: [-15 - c.w, -c.h / 2, "end"], R: [15, -c.h / 2, "start"], T: [-c.w / 2, -14 - c.h, "middle"],
         B: [-c.w / 2, 14, "middle"] }[side];
     }
+    this.shiftCaption();
   }
 
   /** Size and ports of a block that shows the circuit inside it. The ports sit level with the terminals of the circuit. */
@@ -321,6 +323,7 @@ class Block {
     this.noteLines = [];
     this.caption = null;
     this.placeCaption(sides, note);
+    this.shiftCaption();
   }
 
   /** Give the block another circuit. Its terminals become the ports. */
@@ -328,6 +331,12 @@ class Block {
     this.d.circuit = sheet;
     this.d.ports = circuitPorts(sheet);
     this.rebuild();
+  }
+
+  /** Move the title to where the user put it: d.titleAt is its middle, seen from the middle of the block. */
+  shiftCaption() {
+    const c = this.caption, at = this.d.titleAt;
+    if (c && at) [c.x, c.y] = [at[0] - c.w / 2, at[1] - c.h / 2];
   }
 
   /** Title and note next to the block, on a side without ports. */
@@ -409,12 +418,14 @@ class Block {
   }
 
   turn() {
+    if (this.d.titleAt) this.d.titleAt = [-this.d.titleAt[1] + 0, this.d.titleAt[0]];
     if (this.d.circuit) return this.setCircuit(turnSheet(this.d.circuit, b => b.turn(), (x, y) => [-y, x]));
     this.d.angle = (this.d.angle + (this.d.mirror ? 270 : 90)) % 360;
     this.movePorts({ L: "T", T: "R", R: "B", B: "L" });
   }
 
   flip() {
+    if (this.d.titleAt) this.d.titleAt = [-this.d.titleAt[0] + 0, this.d.titleAt[1]];
     if (this.d.circuit) return this.setCircuit(turnSheet(this.d.circuit, b => b.flip(), (x, y) => [-x, y]));
     this.d.mirror = !this.d.mirror;
     this.movePorts({ L: "R", R: "L", T: "T", B: "B" });
@@ -473,11 +484,7 @@ class Block {
           `<g transform="scale(${n2(scale)}) translate(${n2(-cx)} ${n2(-cy)})"${exporting ? "" : ' pointer-events="none"'}>${this.inner.svg({ exporting: true, inside: true })}</g>`);
       } else if (this.look) out.push(this.lineSymbol());
       else out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`));
-      if (this.caption) {
-        const c = this.caption;
-        if (!exporting) out.push(`<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent"/>`);
-        out.push(this.captionSvg(ink));
-      }
+      if (this.caption && !d.titleAt) out.push(this.captionSvg(exporting));
       const [tx, ty, tw, th] = this.look === "circuit" ? [0, 0, 0, 0] : this.textBox;
       let y = ty + this.topRoom + (th - this.topRoom - this.bottomRoom - this.textH) / 2;
       if (this.hasGlyph && !this.look) {
@@ -510,23 +517,24 @@ class Block {
   /** A circuit part: the bare symbol with its name and value next to it. */
   partSvg({ used, exporting, selected }) {
     const d = this.d, { art, marks } = PARTS[d.part], { w, h } = this, out = [];
-    const ink = d.part === "terminal" && d.ports[0].kind === "opt" ? theme.port.opt : lineTheme() ? INK_LINE : INK;
+    const ink = this.partInk();
     if (!exporting) out.push(`<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="transparent"/>`);
     out.push(`<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})">${glyphSvg(art, ink, CIRCUIT_PEN)}</g>`);
     if (marks.length) out.push(glyphSvg(marks.map(([text, x, y]) => partMark(text, ...this.turned([x, y]), ink)).join(""), ink, 1.2));
-    if (this.caption) {
-      const c = this.caption;
-      if (!exporting) out.push(`<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent"/>`);
-      out.push(this.captionSvg(ink));
-    }
+    if (this.caption && !d.titleAt) out.push(this.captionSvg(exporting));
     if (selected) out.push(this.selectionSvg(false));
     if (!exporting) out.push(this.portsSvg([...this.ports.values()], used, false, true));
     return this.groupSvg(out, exporting, d.part === "node" ? " node" : "");
   }
 
-  captionSvg(ink) {
-    const c = this.caption;
-    return drawLines(c.lines, c.key, c.x, c.y, c.w, c.align, ink)
+  partInk() {
+    return this.d.part === "terminal" && this.d.ports[0].kind === "opt" ? theme.port.opt : lineTheme() ? INK_LINE : INK;
+  }
+
+  captionSvg(exporting) {
+    const c = this.caption, ink = this.partInk();
+    return (exporting ? "" : `<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent" data-caption="1"/>`)
+      + drawLines(c.lines, c.key, c.x, c.y, c.w, c.align, ink)
       + drawLines(c.notes, "note", c.x, c.y + c.lines.length * lineHeight(c.key), c.w, c.align, ink);
   }
 
@@ -857,7 +865,8 @@ class Diagram {
         delete d.place;
         continue;
       }
-      const key = d.follow + "\n" + d.place, taken = room.get(key) || 0, [l, t, r, b] = target.extent();
+      const key = d.follow + "\n" + d.place, taken = room.get(key) || 0;
+      const [l, t, r, b] = target.d.titleAt ? target.box() : target.extent();
       const level = target.d.y + taken;
       [d.x, d.y] = { T: [target.d.x, t - 4 - taken - label.h / 2], B: [target.d.x, b + 4 + taken + label.h / 2],
         L: [l - 8 - label.w / 2, level], R: [r + 8 + label.w / 2, level] }[d.place].map(Math.round);
@@ -984,6 +993,8 @@ class Diagram {
       + ties.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SELECT}" stroke-dasharray="3 4"/>`).join("")
       + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("") + dots
       + blocks.filter(b => b.d.shape !== "frame").map(draw).join("")
+      + blocks.filter(b => b.d.titleAt && b.caption).map(b => `<g transform="translate(${b.d.x} ${b.d.y})" `
+        + `${exporting ? 'data-name="Title"' : `class="block" data-block="${esc(b.d.id)}"`}>${b.captionSvg(exporting)}</g>`).join("")
       // labels that were moved by hand lie on top, so that they can always be read and grabbed again
       + [...this.wires.values()].filter(w => w.d.label && w.labelBox).map(w =>
         `<g ${exporting ? 'data-name="Label"' : `class="wire" data-wire="${esc(w.d.id)}"`}>${w.labelSvg({ exporting, selected: selection.has(w.d.id) })}</g>`).join("");
@@ -1073,6 +1084,7 @@ function checkSheet(content) {
     for (const key of ["show_note", "mirror"]) b[key] = Boolean(b[key]);
     if (b.part !== undefined && !has(PARTS, b.part)) delete b.part;                  // from a newer version: a plain box
     b.angle = (b.angle % 360 + 360) % 360;
+    if (!(Array.isArray(b.titleAt) && b.titleAt.length === 2 && b.titleAt.every(Number.isFinite))) delete b.titleAt;
     if (b.angle % 90) throw new Error(`Block "${b.title}" has an unknown orientation.`);
     if (!has(SHAPES, b.shape) || !has(DOMAINS, b.domain)) throw new Error(`Block "${b.title}" has an unknown shape or family.`);
     if (isObject(b.circuit)) {

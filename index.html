@@ -6,7 +6,7 @@
 <title>Block Diagram</title>
 <meta name="description" content="Draw the optical and RF chains on the bench. Diagrams stay on your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='10' width='11' height='12' rx='4' fill='%23FDE9E4' stroke='%23C0392B' stroke-width='2'/%3E%3Crect x='19' y='10' width='11' height='12' fill='%23E3EEFA' stroke='%231F5FA8' stroke-width='2'/%3E%3Cpath d='M13 16h6' stroke='%23555' stroke-width='2'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=dc3836e0">
+<link rel="stylesheet" href="style.css?v=f99fcea3">
 </head>
 <body>
 <header>
@@ -68,6 +68,7 @@
       <label><span id="title-label">Title</span> <textarea id="block-title" rows="2"></textarea></label>
       <label class="tall"><span id="note-label">Note</span> <textarea id="block-note" placeholder="Make and model, settings, serial number ..."></textarea></label>
       <label class="row"><input id="block-show" type="checkbox"> Show note on the diagram</label>
+      <button id="reset-title" title="Put title and note back where the program places them" hidden>Reset title position</button>
       <div id="terminal" hidden>
         <label class="row">Signal <select id="terminal-kind"></select></label>
         <label class="row">Seen from outside <select id="terminal-dir"></select></label>
@@ -122,6 +123,7 @@
     <tr><th>Change title, shape, ports</th><td>Select the block and use the panel on the right.</td></tr>
     <tr><th>Resize a block</th><td>Select it and drag the orange corner.</td></tr>
     <tr><th>Reroute a connection</th><td>Drag it to add a bend point. Double-click a bend point to remove it.</td></tr>
+    <tr><th>Move a title</th><td>Drag a title that stands next to its component: symbols in "Line drawing", circuit parts and circuit blocks. "Reset title position" puts it back.</td></tr>
     <tr><th>Move a connection's label</th><td>Drag the text. It then stays at that place along the connection. "Reset label position" puts it back. R turns the text of the selected connection.</td></tr>
     <tr><th>Select several</th><td>Drag a box around them, or Ctrl+click.</td></tr>
     <tr><th>Snap a label to a block</th><td>Select the text label and choose the block under "Snap to", or right-click it. The label then moves with the block. "Position" keeps it above, below or beside the block.</td></tr>
@@ -142,10 +144,10 @@
 </dialog>
 <script src="js/library.js?v=92ce1a1e"></script>
 <script src="js/routing.js?v=e51792b5"></script>
-<script src="js/diagram.js?v=515397d0"></script>
+<script src="js/diagram.js?v=68aeb5c8"></script>
 <script src="js/circuit.js?v=1a5ad81c"></script>
 <script src="js/handoff.js?v=7fb3e964"></script>
 <script src="js/portable.js?v=8849b6fa"></script>
-<script src="js/app.js?v=d2c767e7"></script>
+<script src="js/app.js?v=9d6fc5b2"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #sheet.pan { cursor: grab; }
 #sheet .node .dot { opacity: 0; }
 #sheet .node:hover .dot { opacity: 1; }
-#sheet [data-label] { cursor: move; }
+#sheet [data-label], #sheet [data-caption] { cursor: move; }
 #overlay { pointer-events: none; }
 #trail { position: absolute; top: 8px; left: 8px; padding: 4px 10px; background: #FFFFFFE6; border: 1px solid var(--line); border-radius: 6px; }
 #trail button { border: 0; padding: 2px 4px; color: #1F5FA8; text-decoration: underline; background: none; }
