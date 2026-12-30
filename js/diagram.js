@@ -747,14 +747,15 @@ function checkContent(content) {
   if ((content.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
   const out = { title: String(content.title ?? ""), description: String(content.description ?? ""), blocks: [], wires: [] };
   if (has(THEMES, content.theme) && content.theme !== "standard") out.theme = content.theme;
-  const ports = new Set(), ids = new Set();
+  const ports = new Map(), ids = new Set();
   const claim = id => {
     if (id === undefined || ids.has(String(id))) throw new Error("The file has a block or connection without its own id.");
     ids.add(String(id));
     return String(id);
   };
   for (const d of list(content.blocks)) {
-    const b = { ...newBlock("generic", "Generic block"), ...clone(d) };
+    const family = Object.keys(LIBRARY).find(key => LIBRARY[key].some(([name]) => name === d.type));     // fills in what is left out
+    const b = { ...(family ? newBlock(family, d.type) : newBlock("generic", "Generic block")), ...clone(d) };
     b.id = claim(b.id);
     for (const key of ["x", "y", "w", "h", "angle"]) b[key] = whole(b[key]);
     for (const key of ["type", "title", "note", "glyph"]) b[key] = String(b[key]);
@@ -764,11 +765,11 @@ function checkContent(content) {
     if (!has(SHAPES, b.shape) || !has(DOMAINS, b.domain)) throw new Error(`Block "${b.title}" has an unknown shape or family.`);
     for (const q of list(b.ports)) {
       if (!has(PORT_KINDS, q.kind) || !has(SIDES, q.side) || !has(DIRECTIONS, q.dir)) {
-        throw new Error(`Block "${b.title}" has an unknown port type.`);
+        throw new Error(`Block "${b.title}" has a port with an unknown signal, side or direction.`);
       }
       q.id = String(q.id);
-      q.name = String(q.name);
-      ports.add(b.id + "\n" + q.id);
+      q.name = String(q.name ?? "");
+      ports.set(b.id + "\n" + q.id, q.kind);
     }
     out.blocks.push(b);
   }
@@ -778,11 +779,15 @@ function checkContent(content) {
     w.note = String(w.note);
     if (!/^#[0-9a-f]{6}$/i.test(w.colour)) delete w.colour;
     for (const end of ["a", "b"]) {
-      if (!Array.isArray(w[end]) || !ports.has(w[end].join("\n")) || !has(WIRE_KINDS, w.kind)) {
-        throw new Error("A connection points to a block or port that is not in the file.");
+      if (!Array.isArray(w[end]) || !ports.has(w[end].join("\n"))) {
+        throw new Error(`Connection "${w.id}" points to a block or port that is not in the file: ${[w[end]].flat().join(", ")}`);
       }
       w[end] = w[end].map(String);
     }
+    const [from, to] = [w.a, w.b].map(end => ports.get(end.join("\n")));
+    w.kind ??= wireKind(from, to);
+    if (!has(WIRE_KINDS, w.kind)) throw new Error(`Connection "${w.id}" has an unknown type.`);
+    if (!compatible(from, to)) throw new Error(`Connection "${w.id}" joins an optical and an electrical port.`);
     if (!Array.isArray(w.via) || !w.via.every(v => Array.isArray(v) && v.length === 2)) {
       throw new Error("A connection has a damaged bend point.");
     }
@@ -793,13 +798,17 @@ function checkContent(content) {
 }
 
 function parseFile(text) {
-  let raw;
-  try {
-    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch {
-    throw new Error("The file is damaged or is not a block diagram.");
+  const fenced = text.match(/```\w*\s*([\s\S]*?)```/)?.[1];      // the answer of an AI agent may have words around the diagram
+  for (const part of [text.replace(/^\uFEFF/, ""), fenced, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)]) {
+    let raw;
+    try {
+      raw = JSON.parse(part);
+    } catch {
+      continue;
+    }
+    return checkContent(raw);
   }
-  return checkContent(raw);
+  throw new Error("The file is damaged or is not a block diagram.");
 }
 
 const twoDigits = v => String(v).padStart(2, "0");

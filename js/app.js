@@ -819,7 +819,7 @@ async function openFile(picked, handle = null) {
   }
 }
 
-const PICKER = { id: "bdg", types: [{ description: "Block diagrams", accept: { "application/json": [EXT] } }] };
+const PICKER = { id: "bdg", types: [{ description: "Block diagrams", accept: { "application/json": [EXT, ".json"] } }] };
 /** Runs a file picker; null if the user closed it. */
 const pickFile = promise => promise.catch(error => {
   if (error.name === "AbortError") return null;
@@ -990,11 +990,44 @@ function exportPdf() {
   say('Choose "Save as PDF" in the print window.');
 }
 
+/** Instructions for an AI agent that turns pictures of a sketch into a diagram file. */
+async function handoff() {
+  const answer = await ask("Turn a sketch into a diagram with any AI agent\n\n"
+    + "1. Copy the instructions, or download them as a file.\n2. Give them to the agent together with pictures of your sketch.\n"
+    + "3. Open the .bdg file it returns, or copy its answer and press Ctrl+V on the sheet.\n\n"
+    + "The instructions describe the file format and the components. Nothing from your diagram is in them.",
+  { copy: "Copy instructions", file: "Download .md", cancel: "Cancel" });
+  if (answer === "file") {
+    download(new Blob([handoffText()], { type: "text/markdown" }), "block-diagram-handoff.md");
+    say("Downloaded block-diagram-handoff.md");
+  } else if (answer === "copy") {
+    try {
+      await navigator.clipboard.writeText(handoffText());
+      say("Instructions copied. Paste them to the agent together with your pictures.");
+    } catch {
+      await ask("The browser did not allow copying. Download the instructions as a file instead.", { ok: "OK" });
+    }
+  }
+}
+
+/** Open a diagram that was copied as text, for example from the answer of an AI agent. */
+async function openText(text) {
+  if (!await mayDiscard()) return;
+  try {
+    reset(parseFile(text));
+    clean = "";                                                // it is not in any file yet
+    updateTitle();
+    say("Diagram opened from the clipboard. Save it to keep it.");
+  } catch (error) {
+    await ask(`Could not open the copied diagram\n\n${error.message}`, { ok: "OK" });
+  }
+}
+
 // ---------------------------------------------------------------- commands
 
 const COMMANDS = {
   async new() { if (await mayDiscard()) reset(EMPTY); },
-  open, save, saveAs, exportPdf, exportPng, exportSvg: exportSvgFile, fit, snapLabels, releaseLabels,
+  open, save, saveAs, exportPdf, exportPng, exportSvg: exportSvgFile, fit, handoff, snapLabels, releaseLabels,
   undo() { commit(); step(undoStack, redoStack); },
   redo() { commit(); step(redoStack, undoStack); },            // a pending change ends the redo history
   rotate() { eachBlock(b => b.turn()); },
@@ -1070,8 +1103,13 @@ for (const name of ["copy", "cut"]) {
   });
 }
 document.addEventListener("paste", event => {
-  const text = event.clipboardData.getData(MIME_COPY);
-  if (inField(event.target) || busy() || !text) return;
+  const text = event.clipboardData.getData(MIME_COPY), plain = event.clipboardData.getData("text/plain");
+  if (inField(event.target) || busy()) return;
+  if (!text && plain.includes(FORMAT)) {
+    event.preventDefault();
+    openText(plain);
+  }
+  if (!text) return;
   event.preventDefault();
   try {
     insert(checkContent(JSON.parse(text)));

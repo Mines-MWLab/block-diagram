@@ -46,6 +46,13 @@ its own look, keeps the theme, and does not move snapped labels.
 - **PDF**: the browser embeds the font.
 - **Font of both**: Arial. In the *Line drawing* theme it is Helvetica Neue if the computer that exports has it (every Mac does).
 
+## From a sketch to a diagram (web version)
+
+*Sketch to diagram* copies or downloads instructions (`.md`) for any AI agent: the file format, all components and an example. Give
+them to the agent together with pictures of a sketch. Open the `.bdg` file it returns, or copy its answer and press `Ctrl+V` on the
+sheet. Such files may leave out keys, the web version fills them in from the component type. Save them there before opening them in
+the desktop version. The text is made in `js/handoff.js`, its lists come from the component library.
+
 ## Optical and RF
 
 Optical blocks are red with round corners and round ports, RF blocks are blue with square corners and square ports,
