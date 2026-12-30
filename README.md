@@ -91,6 +91,7 @@ RF and control / DC ports can be mixed. The ports of a "Generic block" accept an
   into `desktop/glyphs.py` and travel the same way. Circuit parts are only in the web version, in `js/circuit.js`. A `.bdg` file holds its own copy of every block, so old diagrams never change.
 - **Routing:** `js/routing.js` is a translation of `desktop/routing.py`. Change both.
 - **Use the web version locally:** double-click `index.html`. It needs no server and no internet.
-- **Publish:** push to `main`, GitHub Pages does the rest.
+- **Publish:** run `python tools/stamp_versions.py`, commit and push to `main`, GitHub Pages does the rest. The script puts a
+  fingerprint of each script behind its name in `index.html`. Without it, browsers may run old scripts with the new page for ten minutes.
 
 This repository is public. Do not add diagrams of real setups to it.
