@@ -302,28 +302,41 @@ class Block {
       const xs = w.points.map(p => p[0]), ys = w.points.map(p => p[1]);
       boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], ...(w.labelBox ? [w.labelBox] : []));
     }
-    const [l, t, r, b] = boxes.reduce(unite), cx = snap((l + r) / 2), cy = snap((t + b) / 2), scale = d.scale || 1;
-    const names = Math.max(0, ...[...sides.L, ...sides.R].filter(q => q.name).map(q => textWidth(q.name, "port") + 10));
-    this.frame = { cx, cy, scale, natural: 2 * Math.max(r - cx, cx - l), pad: 2 * Math.max(20, names) };
-    this.w = Math.max(ceil20(scale * this.frame.natural + this.frame.pad), 40, 20 * (Math.max(sides.T.length, sides.B.length) + 1));
-    this.h = Math.max(ceil20(scale * 2 * Math.max(b - cy, cy - t) + 2 * (sides.T.length + sides.B.length ? 24 : 14)), 40,
-      20 * (Math.max(sides.L.length, sides.R.length) + 1));
+    const scale = d.scale || 1, [l, t, r, b] = boxes.reduce(unite).map(v => v * scale), MARGIN = 8 * Math.max(1, scale);
+    const names = Object.fromEntries(["L", "R"].map(e => [e, Math.max(0, ...sides[e].filter(q => q.name).map(q => textWidth(q.name, "port") + 10))]));
+    const pad = { L: Math.max(names.L, MARGIN), R: Math.max(names.R, MARGIN), T: sides.T.length ? 24 : MARGIN, B: sides.B.length ? 24 : MARGIN };
+    // Every port sits exactly level with its terminal, so that its line is straight at any scale. Only ports that would touch are moved apart.
+    const along = {};
+    for (const s in sides) {
+      const v = sides[s].map(q => scale * ends.get(q.id)[SIDE_VEC[s][0] ? 1 : 0]);
+      for (let n = 1; n < v.length; n++) v[n] = Math.max(v[n], v[n - 1] + 12);
+      along[s] = v;
+    }
+    const level = [...along.L, ...along.R], upright = [...along.T, ...along.B];
+    const named = [...sides.L, ...sides.R].map((q, n) => level[n] - (q.name ? 16 : MARGIN));     // room for the name above its line
+    /** Length and offset for what reaches from low to high. The offset puts as many ports as it can on the grid of the sheet. */
+    const fit = (low, high, ports, whole) => {
+      const middle = -(low + high) / 2, off = v => Math.abs(v - snap(v)) > .01;
+      const [offset] = ports.map(p => middle + snap(p + middle) - (p + middle)).map(o => [o, ports.filter(p => off(p + o)).length, Math.abs(o - middle)])
+        .sort((a, b) => a[1] - b[1] || a[2] - b[2])[0] || [middle];
+      const long = 2 * Math.max(high + offset, -low - offset);
+      return [Math.max(whole ? ceil20(long) : 2 * Math.ceil(long / 2 - 1e-9), 40), offset];
+    };
+    const [w, dx] = fit(Math.min(l - pad.L, ...upright.map(v => v - 10)), Math.max(r + pad.R, ...upright.map(v => v + 10)), upright, level.length);
+    const [h, dy] = fit(Math.min(t - pad.T, ...named), Math.max(b + pad.B, ...level.map(v => v + MARGIN)), level, upright.length);
+    [this.w, this.h] = [w, h];
+    this.frame = { dx, dy, scale, natural: (r - l) / scale, pad: pad.L + pad.R };
     this.look = "circuit";
     this.ports = new Map();
     this.leads = [];
     for (const s in sides) {
-      const [vx, vy] = SIDE_VEC[s], half = (vx ? this.h : this.w) / 2, at = sides[s].map(q => {
-        const [x, y] = ends.get(q.id);
-        return [scale * (x - cx), scale * (y - cy)];
-      });
-      const along = at.map(p => snap(p[vx ? 1 : 0]));
-      for (let n = 1; n < along.length; n++) along[n] = Math.max(along[n], along[n - 1] + 20);     // keep the names apart
-      const over = Math.max(0, along[along.length - 1] - half + 10);
+      const [vx, vy] = SIDE_VEC[s];
       sides[s].forEach((q, n) => {
-        const v = Math.max(along[n] - over, 10 + 20 * n - half), x = vx ? vx * this.w / 2 : v, y = vx ? v : vy * this.h / 2;
+        const x = vx ? vx * w / 2 : along[s][n] + dx, y = vx ? along[s][n] + dy : vy * h / 2;
         this.ports.set(q.id, { block: this, d: q, x, y });
-        const [u, w] = at[n], mid = vx ? x - vx * (this.frame.pad / 2 - 3) : y - vy * 21;      // a step stays clear of the name
-        this.leads.push([q.kind, vx ? [[u, w], [mid, w], [mid, y], [x, y]] : [[u, w], [u, mid], [x, mid], [x, y]]]);
+        const [u, v] = [ends.get(q.id)[0] * scale + dx, ends.get(q.id)[1] * scale + dy];
+        const mid = vx ? x - vx * (pad[s] - 3) : y - vy * 21;      // a step stays clear of the name
+        this.leads.push([q.kind, vx ? [[u, v], [mid, v], [mid, y], [x, y]] : [[u, v], [u, mid], [x, mid], [x, y]]]);
       });
     }
     this.titleLines = [];
@@ -494,11 +507,11 @@ class Block {
         out.push(`<line x1="${q.x}" y1="${q.y}" x2="${x}" y2="${y}" stroke="${portColour[q.d.kind]}" stroke-width="${line ? 1.5 : 1.6}"/>`);
       }
       if (this.look === "circuit") {
-        const { cx, cy, scale } = this.frame;
+        const { dx, dy, scale } = this.frame;
         out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`),
           ...this.leads.map(([kind, points]) => `<polyline points="${Routing.simplify(points).map(p => p.map(n2).join(",")).join(" ")}" fill="none" `
             + `stroke="${kind === "opt" ? portColour.opt : ink}" stroke-width="${n2(CIRCUIT_PEN * Math.min(1, scale))}"/>`),
-          `<g transform="scale(${n2(scale)}) translate(${n2(-cx)} ${n2(-cy)})"${exporting ? "" : ' pointer-events="none"'}>${this.inner.svg({ exporting: true, inside: true })}</g>`);
+          `<g transform="translate(${n2(dx)} ${n2(dy)}) scale(${n2(scale)})"${exporting ? "" : ' pointer-events="none"'}>${this.inner.svg({ exporting: true, inside: true })}</g>`);
       } else if (this.look) out.push(this.lineSymbol());
       else out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`));
       if (this.caption && !d.titleAt) out.push(this.captionSvg(exporting));
