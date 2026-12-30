@@ -90,6 +90,7 @@ file** that the program Block Diagram (https://mines-mwlab.github.io/block-diagr
 | \`glyph\` | Symbol. \`""\` is a plain box with the title inside. |
 | \`domain\` | Family (colour): ${table(DOMAINS)}. |
 | \`shape\` | ${table(SHAPES)}. |
+| \`arrows\` | Left out. Only if the arrowhead at one port differs from the connection: \`{ "port id": "hide" }\` or \`"show"\`. |
 | \`angle\`, \`mirror\` | Turn the symbol clockwise by 0, 90, 180 or 270, or flip it left to right (true). They do **not** move the ports: give each port its final side. |
 | \`follow\`, \`place\` | Only for text labels, see below. |
 

@@ -1108,6 +1108,7 @@ function showFields(block) {
   $("port-editor").hidden = part || circuit;
   $("circuit").hidden = !circuit;
   $("terminal").hidden = d.part !== "terminal";
+  showArrows(block);
   $("circuit-show").checked = d.show_circuit !== false;
   if (d.part === "terminal") {
     $("terminal-kind").value = d.ports[0].kind;
@@ -1160,6 +1161,31 @@ function showSelection() {
 function canSnapMany() {
   const labels = selectedBlocks().filter(Diagram.isLabel).length;
   return labels > 0 && selectedBlocks().length === labels + 1;
+}
+
+/** For every port of the block: does it have an arrow where its connection arrives or leaves? */
+function showArrows({ d }) {
+  const count = {}, choices = options({ "": "Automatic", show: "Show", hide: "Hide" });
+  $("port-arrows").hidden = !d.ports.length || d.part === "node";
+  $("arrow-rows").innerHTML = d.ports.map(q => {
+    count[q.side] = (count[q.side] || 0) + 1;
+    const many = d.ports.filter(e => e.side === q.side).length > 1, label = q.name || `${SIDES[q.side]}${many ? " " + count[q.side] : ""}`;
+    return `<label class="row">${esc(label)} <select data-arrow="${esc(q.id)}">${choices}</select></label>`;
+  }).join("");
+  for (const box of $("arrow-rows").querySelectorAll("select")) box.value = d.arrows?.[box.dataset.arrow] || "";
+}
+
+/** choice: "show", "hide" or "" for what the connection itself says. */
+function setArrows(ids, choice) {
+  const { d } = single(), arrows = { ...d.arrows };
+  for (const id of ids) {
+    if (choice) arrows[id] = choice;
+    else delete arrows[id];
+  }
+  if (Object.keys(arrows).length) d.arrows = arrows;
+  else delete d.arrows;
+  render();
+  commit();
 }
 
 function showPorts(ports) {
@@ -1280,6 +1306,13 @@ $("theme").addEventListener("change", () => {
   setTheme($("theme").value);
   sheet.focus();
 });
+$("arrow-rows").addEventListener("change", event => setArrows([event.target.dataset.arrow], event.target.value));
+for (const button of document.querySelectorAll("[data-arrows]")) {
+  button.addEventListener("click", () => {
+    setArrows(single().d.ports.map(q => q.id), button.dataset.arrows);
+    showArrows(single());
+  });
+}
 $("ports").addEventListener("change", event => {
   const row = event.target.closest("tr").dataset.row;
   single().d.ports[row][event.target.dataset.key] = event.target.value.trim();
@@ -1289,7 +1322,10 @@ $("ports").addEventListener("click", event => {
   const action = event.target.dataset.portDo;
   if (!action) return;
   const ports = single().d.ports, n = Number(event.target.closest("tr").dataset.row);
-  if (action === "remove") ports.splice(n, 1);
+  if (action === "remove") {
+    if (single().d.arrows) delete single().d.arrows[ports[n].id];
+    ports.splice(n, 1);
+  }
   else ports.splice(n - 1, 2, ports[n], ports[n - 1]);
   blockChanged();
   showPorts(ports);

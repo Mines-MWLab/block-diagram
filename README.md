@@ -24,6 +24,7 @@ There are two versions, and both read and write the same `.bdg` files:
 | Reroute a connection | Drag it to add a bend point. Double-click a bend point to remove it. |
 | Tap an optical line | Web version: drop *In-line optical tap* on the line. *Flip* puts the branch on the other side. |
 | Show crossings as jumps | Web version: with nothing selected, tick *Draw a small jump where connections cross*. |
+| Show or hide the arrow at a port | Web version: select the block and use *Arrows at the ports*. *Automatic* follows the connection. |
 | Move the title of a component | Web version: drag it, where it stands next to the component. *Reset title position* puts it back. |
 | Move the label of a connection | Web version: drag the text. *Reset label position* puts it back. `R` turns the text of the selected connection. |
 | Snap a text label to a block | Web version: select the label and choose the block under *Snap to*, or right-click it. It then moves with the block. *Position* keeps it above, below or beside the block. |

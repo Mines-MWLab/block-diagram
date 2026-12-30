@@ -6,7 +6,7 @@
 <title>Block Diagram</title>
 <meta name="description" content="Draw the optical and RF chains on the bench. Diagrams stay on your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='10' width='11' height='12' rx='4' fill='%23FDE9E4' stroke='%23C0392B' stroke-width='2'/%3E%3Crect x='19' y='10' width='11' height='12' fill='%23E3EEFA' stroke='%231F5FA8' stroke-width='2'/%3E%3Cpath d='M13 16h6' stroke='%23555' stroke-width='2'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=f99fcea3">
+<link rel="stylesheet" href="style.css?v=184f0069">
 </head>
 <body>
 <header>
@@ -88,6 +88,11 @@
       <table id="ports"><thead><tr><th>Port</th><th>Signal</th><th>Side</th><th>Direction</th><th></th></tr></thead><tbody></tbody></table>
       <button id="add-port">Add port</button>
       </div>
+      <div id="port-arrows" title="Arrows are drawn on connected ports. Automatic: as set for the connection">
+        <h3>Arrows at the ports</h3>
+        <div id="arrow-rows"></div>
+        <div class="row"><button data-arrows="show">Show all</button> <button data-arrows="hide">Hide all</button> <button data-arrows="">Automatic</button></div>
+      </div>
     </section>
     <section id="page-wire" hidden>
       <h2>Connection</h2>
@@ -126,6 +131,7 @@
     <tr><th>Reroute a connection</th><td>Drag it to add a bend point. Double-click a bend point to remove it.</td></tr>
     <tr><th>Tap an optical line</th><td>Drop "In-line optical tap" on the line, or select the line and double-click the tap in the list. Flip puts the branch on the other side.</td></tr>
     <tr><th>Show crossings as jumps</th><td>Click an empty spot of the sheet, then tick "Draw a small jump where connections cross" on the right. It applies to the whole diagram.</td></tr>
+    <tr><th>Show or hide arrows</th><td>Select a block and use "Arrows at the ports" on the right. "Automatic" follows the arrow setting of the connection.</td></tr>
     <tr><th>Move a title</th><td>Drag a title that stands next to its component: symbols in "Line drawing", circuit parts and circuit blocks. "Reset title position" puts it back.</td></tr>
     <tr><th>Move a connection's label</th><td>Drag the text. It then stays at that place along the connection. "Reset label position" puts it back. R turns the text of the selected connection.</td></tr>
     <tr><th>Select several</th><td>Drag a box around them, or Ctrl+click.</td></tr>
@@ -147,10 +153,10 @@
 </dialog>
 <script src="js/library.js?v=861aa645"></script>
 <script src="js/routing.js?v=e51792b5"></script>
-<script src="js/diagram.js?v=fd3f9503"></script>
+<script src="js/diagram.js?v=ecc84bad"></script>
 <script src="js/circuit.js?v=714b60da"></script>
-<script src="js/handoff.js?v=dae38566"></script>
+<script src="js/handoff.js?v=67428499"></script>
 <script src="js/portable.js?v=8849b6fa"></script>
-<script src="js/app.js?v=967efd56"></script>
+<script src="js/app.js?v=0e372879"></script>
 </body>
 </html>

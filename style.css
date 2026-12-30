@@ -77,7 +77,7 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #glyph-list button:hover { background: var(--panel); }
 #glyph-list [aria-selected=true] { background: #FDF1DC; }
 #glyph-button svg, #glyph-list svg { flex: none; pointer-events: none; }
-#label-snap, #circuit, #terminal, #looks, #port-editor { display: flex; flex-direction: column; gap: 10px; }
+#label-snap, #circuit, #terminal, #looks, #port-editor, #port-arrows, #arrow-rows { display: flex; flex-direction: column; gap: 10px; }
 #properties p { margin: 0; white-space: pre-line; }
 #ports { border-collapse: collapse; width: 100%; table-layout: fixed; }
 #ports th { text-align: left; font-weight: 400; color: var(--soft); }

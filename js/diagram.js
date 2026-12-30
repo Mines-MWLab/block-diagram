@@ -752,9 +752,19 @@ class Wire {
     return path;
   }
 
+  /** Arrowheads at the start and at the end: "into" the block, "out" of it, or "". The connection decides, unless the block has
+   *  its own choice for that port in d.arrows: "hide", or "show", which draws the direction of the port. */
+  heads() {
+    const bare = lineTheme() && (this.d.kind === "fiber" || this.d.kind === "beam"), { arrow } = this.d;
+    return this.ends().map((q, n) => {
+      const choice = q.block.d.arrows?.[q.d.id], own = !bare && (arrow === "both" || arrow === (n ? "forward" : "back")) ? "into" : "";
+      return choice === "hide" ? "" : choice === "show" ? own || (q.d.dir === "out" ? "out" : "into") : own;
+    });
+  }
+
   svg({ exporting = false, selected = false, jumps = [] }) {
     const [, , style] = WIRE_KINDS[this.d.kind], colour = selected ? SELECT : this.colour(), thin = lineTheme();
-    const optical = this.d.kind === "fiber" || this.d.kind === "beam", arrow = thin && optical ? "none" : this.d.arrow;
+    const [first, last] = this.heads();
     const width = selected ? 2.4 : thin || this.inCircuit() ? CIRCUIT_PEN : 1.8, p = this.points, ends = p.map(q => [...q]), out = [];
     if (thin) {                                                // end the line inside the arrowhead, not at its tip
       const shorten = (tip, before, end) => {
@@ -762,8 +772,8 @@ class Wire {
         end[0] -= 6 * dx;
         end[1] -= 6 * dy;
       };
-      if (arrow === "forward" || arrow === "both") shorten(p[p.length - 1], p[p.length - 2], ends[ends.length - 1]);
-      if (arrow === "back" || arrow === "both") shorten(p[0], p[1], ends[0]);
+      if (last === "into") shorten(p[p.length - 1], p[p.length - 2], ends[ends.length - 1]);
+      if (first === "into") shorten(p[0], p[1], ends[0]);
     }
     const line = ends.map(q => n2(q[0]) + "," + n2(q[1])).join(" ");
     if (!exporting) out.push(`<polyline points="${line}" fill="none" stroke="transparent" stroke-width="10"/>`);
@@ -780,8 +790,14 @@ class Wire {
       out.push(`<polygon points="${n2(x)},${n2(y)} ${n2(x - 9 * dx - 4 * dy)},${n2(y - 9 * dy + 4 * dx)} `
         + `${n2(x - 9 * dx + 4 * dy)},${n2(y - 9 * dy - 4 * dx)}" fill="${colour}"/>`);
     };
-    if (arrow === "forward" || arrow === "both") head(p[p.length - 2], p[p.length - 1]);
-    if (arrow === "back" || arrow === "both") head(p[1], p[0]);
+    const leaving = (port, next) => {                          // tip a little way down the line
+      const [dx, dy] = Routing.direction(port, next), far = Math.min(thin ? 14 : 20, Math.hypot(next[0] - port[0], next[1] - port[1]));
+      head(port, [port[0] + far * dx, port[1] + far * dy]);
+    };
+    if (last === "into") head(p[p.length - 2], p[p.length - 1]);
+    else if (last) leaving(p[p.length - 1], p[p.length - 2]);
+    if (first === "into") head(p[1], p[0]);
+    else if (first) leaving(p[0], p[1]);
     if (this.labelBox && !this.d.label) out.push(this.labelSvg({ exporting, selected }));
     if (selected) {
       for (const [x, y] of this.d.via) {
@@ -878,12 +894,12 @@ class Diagram {
   jumps(dots) {
     const arcs = new Map(), flat = [], tall = [], EPS = .01, size = 5;
     for (const w of this.wires.values()) {
-      const pieces = w.segments(), heads = lineTheme() && ["fiber", "beam"].includes(w.d.kind) ? "none" : w.d.arrow;
+      const pieces = w.segments(), [start, end] = w.heads().map(e => (e === "out" ? 20 : e ? 13 : 4));
       pieces.forEach(([p, q], n) => {
         const along = Math.abs(p[1] - q[1]) < EPS ? 0 : Math.abs(p[0] - q[0]) < EPS ? 1 : -1;
         if (along < 0) return;
         // keep clear of the ports and arrowheads at the two ends of the line
-        const first = n ? 0 : ["back", "both"].includes(heads) ? 13 : 4, last = n < pieces.length - 1 ? 0 : ["forward", "both"].includes(heads) ? 13 : 4;
+        const first = n ? 0 : start, last = n < pieces.length - 1 ? 0 : end;
         const up = p[along] < q[along];
         (along ? tall : flat).push({ w, n, at: p[1 - along], from: up ? p[along] : q[along], to: up ? q[along] : p[along],
           low: up ? first : last, high: up ? last : first, hits: [] });
@@ -1212,6 +1228,11 @@ function checkSheet(content) {
       delete b.circuit;
     }
     if (b.part && PARTS[b.part].ports) b.ports = partPorts(b).map(q => q.d);
+    if (b.arrows !== undefined) {                               // left out in files from before, and for ports without a choice
+      const kept = isObject(b.arrows) ? Object.entries(b.arrows).filter(([id, v]) => (v === "show" || v === "hide") && list(b.ports).some(q => String(q.id) === id)) : [];
+      if (kept.length) b.arrows = Object.fromEntries(kept);
+      else delete b.arrows;
+    }
     for (const q of list(b.ports)) {
       if (!has(PORT_KINDS, q.kind) || !has(SIDES, q.side) || !has(DIRECTIONS, q.dir)) {
         throw new Error(`Block "${b.title}" has a port with an unknown signal, side or direction.`);
