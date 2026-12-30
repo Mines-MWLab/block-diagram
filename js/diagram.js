@@ -106,8 +106,11 @@ function wireFits(wire, a, b) {
   return a === "opt" || b === "opt" ? optical : !(optical && (isElectrical(a) || isElectrical(b)));
 }
 
+/** Arrow of a new connection. Lines of circuits have none, and neither has a line that runs into an in-line tap. */
+const firstArrow = (from, to) => ((from.part && from.part !== "tap") || to.part ? "none" : "forward");
+
 function newBlock(family, name) {
-  if (family === "circuit") return newCircuitBlock(name);
+  if (family === "circuit" || has(LINE_PARTS, name)) return newCircuitBlock(name);
   const [, glyph, ports] = LIBRARY[family].find(entry => entry[0] === name);
   const domain = GENERIC_DOMAIN[name] || family;
   const block = {
@@ -448,8 +451,8 @@ class Block {
   }
 
   /** SVG of the block. used(port): is it connected; selected: draw the frame with the resize corner. */
-  svg({ used, exporting = false, selected = false }) {
-    if (this.look === "part") return this.partSvg({ used, exporting, selected });
+  svg({ used, exporting = false, selected = false, colour }) {
+    if (this.look === "part") return this.partSvg({ used, exporting, selected, colour });
     const d = this.d, { w, h } = this, line = lineTheme(), [, fill, edge] = line ? ["", "white", INK_LINE] : DOMAINS[d.domain];
     const ink = line ? INK_LINE : INK, portColour = theme.port;
     const left = -w / 2, top = -h / 2, out = [];
@@ -515,11 +518,21 @@ class Block {
   }
 
   /** A circuit part: the bare symbol with its name and value next to it. */
-  partSvg({ used, exporting, selected }) {
+  /** Put the branch of an in-line tap on the other side of its line. */
+  swapSide() {
+    const d = this.d, flat = d.angle % 180 === 0;
+    if (flat) d.angle = (d.angle + 180) % 360;
+    d.mirror = !d.mirror;
+    if (d.titleAt) d.titleAt = flat ? [d.titleAt[0], -d.titleAt[1] + 0] : [-d.titleAt[0] + 0, d.titleAt[1]];
+    this.rebuild();
+  }
+
+  partSvg({ used, exporting, selected, colour }) {
     const d = this.d, { art, marks } = PARTS[d.part], { w, h } = this, out = [];
     const ink = this.partInk();
     if (!exporting) out.push(`<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="transparent"/>`);
-    out.push(`<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})">${glyphSvg(art, ink, CIRCUIT_PEN)}</g>`);
+    out.push(`<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})">${d.part === "tap"
+      ? glyphSvg(art, colour || (lineTheme() ? theme.port.opt : WIRE_KINDS.fiber[1]), lineTheme() ? CIRCUIT_PEN : 1.8) : glyphSvg(art, ink, CIRCUIT_PEN)}</g>`);
     if (marks.length) out.push(glyphSvg(marks.map(([text, x, y]) => partMark(text, ...this.turned([x, y]), ink)).join(""), ink, 1.2));
     if (this.caption && !d.titleAt) out.push(this.captionSvg(exporting));
     if (selected) out.push(this.selectionSvg(false));
@@ -608,7 +621,7 @@ class Wire {
 
   /** Is this a line of a circuit, between two of its parts? Those are plain black lines. */
   inCircuit() {
-    return this.ends().every(q => q?.block.d.part);
+    return this.ends().every(q => q?.block.d.part && q.block.d.part !== "tap");
   }
 
   /** The user's own colour, else the one of the connection type. */
@@ -770,30 +783,48 @@ class Diagram {
   }
 
   /** The line of a circuit within reach of this point, and the nearest point on it: [wire, x, y] or null. */
-  wireAt(x, y, reach = 8) {
+  wireAt(x, y, reach = 8, tap = 0) {
     let best = null;
     for (const w of this.wires.values()) {
-      if (!w.ends().some(q => q.block.d.part) || w.d.kind === "fiber" || w.d.kind === "beam") continue;
+      const optical = w.d.kind === "fiber" || w.d.kind === "beam";
+      if (tap ? !optical : optical || !w.ends().some(q => q.block.d.part)) continue;
       const tips = [w.points[0], w.points[w.points.length - 1]];
       for (const [p, q] of w.segments()) {
+        if (tap && Math.hypot(q[0] - p[0], q[1] - p[1]) < tap) continue;
         const u = Math.min(Math.max(snap(x), Math.min(p[0], q[0])), Math.max(p[0], q[0]));
         const v = Math.min(Math.max(snap(y), Math.min(p[1], q[1])), Math.max(p[1], q[1]));
         const away = Math.max(Math.abs(u - x), Math.abs(v - y));
-        if (tips.some(p => Math.hypot(p[0] - u, p[1] - v) < 10)) continue;             // there is a port to connect to
+        if (!tap && tips.some(p => Math.hypot(p[0] - u, p[1] - v) < 10)) continue;             // there is a port to connect to
         if (away <= reach && (!best || away < best[3])) best = [w, u, v, away];
       }
     }
-    return best;
+    return best && best.slice(0, 3);
   }
 
-  /** Put a node into a line, which becomes two lines. Returns the node. */
-  splitWire(wire, x, y) {
-    const node = new Block({ ...newCircuitBlock("Node (junction)"), id: newId(), x, y }), { d } = wire;
-    const leg = wire.legAt(x, y), end = [node.d.id, "p1"], box = d.label && wire.labelBox;
+  /** Put a tap into an optical line, on a straight piece long enough for it, in the direction of the light. Returns the tap or null. */
+  insertTap(name, x, y) {
+    const room = 60, found = this.wireAt(x, y, 14, room);
+    if (!found) return null;
+    let [wire, u, v] = found;
+    const [p, q] = wire.segments().find(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) >= room && Math.min(p[0], q[0]) <= u
+      && u <= Math.max(p[0], q[0]) && Math.min(p[1], q[1]) <= v && v <= Math.max(p[1], q[1]));
+    const [dx, dy] = Routing.direction(p, q), back = wire.d.arrow === "back";
+    const clamp = (value, a, b) => Math.min(Math.max(value, Math.min(a, b) + room / 2), Math.max(a, b) - room / 2);
+    if (dx) u = clamp(u, p[0], q[0]);
+    else v = clamp(v, p[1], q[1]);
+    const angle = ({ "1,0": 0, "0,1": 90, "-1,0": 180, "0,-1": 270 }[[Math.sign(dx), Math.sign(dy)].map(n => n + 0).join()] + (back ? 180 : 0)) % 360;
+    const data = { ...newBlock("optical", name), angle };
+    return this.splitWire(wire, u, v, data, back ? ["p2", "p1"] : ["p1", "p2"]);
+  }
+
+  /** Put a node (or another part) into a line, which becomes two lines. Returns the part. */
+  splitWire(wire, x, y, data = newCircuitBlock("Node (junction)"), [first, second] = ["p1", "p1"]) {
+    const node = new Block({ ...data, id: newId(), x, y }), { d } = wire;
+    const leg = wire.legAt(x, y), box = d.label && wire.labelBox;
     this.blocks.set(node.d.id, node);
     this.wires.delete(d.id);
-    for (const half of [{ ...d, b: end, via: d.via.slice(0, leg), arrow: ["back", "both"].includes(d.arrow) ? "back" : "none" },
-      { ...d, id: newId(), a: end, via: d.via.slice(leg), note: "", label: undefined, labelTurn: undefined, arrow: ["forward", "both"].includes(d.arrow) ? "forward" : "none" }]) {
+    for (const half of [{ ...d, b: [node.d.id, first], via: d.via.slice(0, leg), arrow: ["back", "both"].includes(d.arrow) ? "back" : "none" },
+      { ...d, id: newId(), a: [node.d.id, second], via: d.via.slice(leg), note: "", label: undefined, labelTurn: undefined, arrow: ["forward", "both"].includes(d.arrow) ? "forward" : "none" }]) {
       this.wires.set(half.id, new Wire(half, this));
     }
     this.routeAll();
@@ -969,7 +1000,7 @@ class Diagram {
     const da = a.d.dir, db = b.d.dir;
     if ((da === "in" && db !== "in") || (db === "out" && da !== "out")) [a, b] = [b, a];  // from output to input
     const wire = new Wire({ id: newId(), a: [a.block.d.id, a.d.id], b: [b.block.d.id, b.d.id],
-      kind: wireKind(a.d.kind, b.d.kind), arrow: a.block.d.part || b.block.d.part ? "none" : "forward", note: "", via: [] }, this);
+      kind: wireKind(a.d.kind, b.d.kind), arrow: firstArrow(a.block.d, b.block.d), note: "", via: [] }, this);
     this.wires.set(wire.d.id, wire);
     this.routeAll();
     return [wire, da === db && da !== "io" ? `Connected, but both ports are ${da === "in" ? "inputs" : "outputs"}.` : ""];
@@ -986,7 +1017,10 @@ class Diagram {
     const used = q => this.portUsed(q), blocks = [...this.blocks.values()].filter(b => !inside || b.d.part !== "terminal");
     const dots = this.junctions().map(([x, y]) => `<circle cx="${n2(x)}" cy="${n2(y)}" r="3.4" fill="${lineTheme() ? INK_LINE : INK}"`
       + `${exporting ? "" : ' pointer-events="none"'}/>`).join("");
-    const draw = b => b.svg({ used, exporting, selected: selection.has(b.d.id) });
+    /** An in-line tap looks like a piece of the connection it sits in. */
+    const lineColour = b => (b.d.part === "tap" ? ["p1", "p2"].map(port => [...this.wires.values()].find(w =>
+      [w.d.a, w.d.b].some(end => end[0] === b.d.id && end[1] === port))).find(Boolean)?.colour() : undefined);
+    const draw = b => b.svg({ used, exporting, selected: selection.has(b.d.id), colour: lineColour(b) });
     const ties = exporting ? [] : blocks.filter(b => selection.has(b.d.id) && b.d.follow !== undefined)
       .map(b => [b.d, this.blocks.get(b.d.follow).d]);         // shows which block a selected label is snapped to
     return blocks.filter(b => b.d.shape === "frame").map(draw).join("")
@@ -1119,7 +1153,7 @@ function checkSheet(content) {
       w[end] = w[end].map(String);
     }
     const [from, to] = [w.a, w.b].map(end => ports.get(end.join("\n")));
-    if (!has(d, "arrow") && [w.a, w.b].some(end => out.blocks.find(b => b.id === end[0]).part)) w.arrow = "none";
+    if (!has(d, "arrow")) w.arrow = firstArrow(...[w.a, w.b].map(end => out.blocks.find(b => b.id === end[0])));
     w.kind ??= wireKind(from, to);
     if (!has(WIRE_KINDS, w.kind)) throw new Error(`Connection "${w.id}" has an unknown type.`);
     if (!compatible(from, to)) throw new Error(`Connection "${w.id}" joins an optical and an electrical port.`);

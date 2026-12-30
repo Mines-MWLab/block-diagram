@@ -40,6 +40,7 @@ const PARTS = (() => {
     // connections
     terminal: [40, 20, "", [[20, 0]], circle(-8, 0, 3) + line("-5,0 20,0")],
     node: [20, 20, "", [[-10, 0], [10, 0], [0, -10], [0, 10]], '<circle r="3.4" fill="currentColor" stroke="none"/>'],
+    tap: [40, 40, "", [[-20, 0], [20, 0], [0, 20, "tap"]], line("-20,0 20,0") + curve("M-13 0C-4 0 0 6 0 20")],
     ground: [40, 20, "", [[0, -10]], line("0,-10 0,-2") + line("-10,-2 10,-2") + line("-6,3 6,3") + line("-2,8 2,8")],
     chassis: [40, 20, "", [[0, -10]], line("0,-10 0,-2") + line("-10,-2 10,-2") + line("-10,-2 -14,7") + line("0,-2 -4,7") + line("10,-2 6,7")],
     signalground: [40, 20, "", [[0, -10]], line("0,-10 0,-2") + shape("-9,-2 9,-2 0,8")],
@@ -151,6 +152,7 @@ function partPorts(d) {
   return ports.map(([x, y, name = ""], n) => {
     const out = x === -w / 2 ? [-1, 0] : x === w / 2 ? [1, 0] : [0, y < 0 ? -1 : 1], [vx, vy] = turned(...out), [px, py] = turned(x, y);
     const side = Object.keys(SIDE_VEC).find(key => SIDE_VEC[key][0] === vx && SIDE_VEC[key][1] === vy), old = d.ports?.[n];
+    if (d.part === "tap") return { x: px, y: py, d: { id: "p" + (n + 1), name, kind: "opt", side, dir: n ? "out" : "in" } };
     const free = d.part === "terminal" && old;                 // only a terminal has a signal and direction of its own
     return { x: px, y: py, d: { id: "p" + (n + 1), name, kind: free && has(PORT_KINDS, old.kind) ? old.kind : "dc", side,
       dir: free && has(DIRECTIONS, old.dir) ? old.dir : "io" } };
@@ -235,6 +237,10 @@ const CIRCUIT_TYPES = {
   "Voltmeter": ["voltmeter"], "Ammeter": ["ammeter"],
 };
 
+/** Optical parts that are drawn on the line itself. They stand in the optical list. */
+const LINE_PARTS = { "In-line optical tap": ["tap", { domain: "optical", glyph: "tap" }] };
+LIBRARY.optical.splice(LIBRARY.optical.findIndex(([name]) => name === "Optical tap") + 1, 0, ...Object.keys(LINE_PARTS).map(name => [name, "tap", ""]));
+
 LIBRARY.circuit = [...Object.keys(READY_CIRCUITS), ...Object.keys(CIRCUIT_TYPES)].map(name => [name, "", ""]);
 /** Families of the component list. Circuit parts are "generic" in the file, which the desktop program knows. */
 const FAMILIES = { ...DOMAINS, circuit: ["Circuit", "#FFF6DC", "#7A5A00"] };
@@ -258,7 +264,7 @@ function newCircuitBlock(name) {
     const { title, circuit } = READY_CIRCUITS[name], sheet = checkSheet(circuit);
     return { ...base, title, domain: "control", circuit: sheet, ports: circuitPorts(sheet) };
   }
-  const [part, { dir, ...more } = {}] = CIRCUIT_TYPES[name], { w, h } = PARTS[part], block = { ...base, part, w, h, ...more };
+  const [part, { dir, ...more } = {}] = CIRCUIT_TYPES[name] || LINE_PARTS[name], { w, h } = PARTS[part], block = { ...base, part, w, h, ...more };
   if (part === "box") {
     block.ports = ["L", "R"].map((side, n) => ({ id: "p" + (n + 1), name: "", kind: "dc", side, dir: "io" }));
   } else {

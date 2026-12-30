@@ -42,7 +42,7 @@ function handoffText() {
     `- \`${b.type}\` (${b.w} x ${b.h}): ` + partPorts(b).map(q => `${q.d.id}${q.d.name ? ` "${q.d.name}"` : ""} at ${q.x}, ${q.y}`).join("; ")).join("\n");
   const library = Object.entries(LIBRARY).filter(([family]) => family !== "circuit").map(([family, entries]) => `### ${FAMILIES[family][0]}\n\n` + entries.map(([name]) => {
     const b = newBlock(family, name);
-    return `- \`${name}\` (symbol \`${b.glyph || "none"}\`, ${b.w} x ${b.h}): ${ports(b.ports)}`;
+    return `- \`${name}\` (symbol \`${b.glyph || "none"}\`, ${b.w} x ${b.h}): ${ports(b.ports)}${b.part ? ". Drawn as part of the line, with fixed ports and no title" : ""}`;
   }).join("\n")).join("\n\n");
   return `# Task: turn a sketch into a Block Diagram file
 

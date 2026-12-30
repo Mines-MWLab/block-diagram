@@ -538,14 +538,18 @@ function select(ids) {
 function addComponent(family, name, x, y) {
   commit();
   const data = newBlock(family, name), line = data.part === "node" && diagram.wireAt(x, y, 12);
-  let block;
-  if (line) {
+  const tap = data.part === "tap" ? diagram.insertTap(name, x, y) : null;
+  let block = tap;
+  if (tap) {
+    render();
+  } else if (line) {
     block = diagram.splitWire(...line);
   } else {
     if (data.part) data.title = diagram.freshTitle(data);
     block = new Block({ ...data, x: snap(x), y: snap(y), id: newId() });
     diagram.blocks.set(block.d.id, block);
     diagram.routeAll();
+    if (data.part === "tap" && diagram.wireAt(x, y, 14, 1)) say("The connection is too short here for a tap. Move the blocks apart, then drop it on the line.");
   }
   select([block.d.id]);
   commit();
@@ -554,7 +558,13 @@ function addComponent(family, name, x, y) {
 
 /** Double-click in the list: to the right of the selected block, else in the middle of the view. */
 function addNext(family, name) {
-  const chosen = selectedBlocks();
+  const chosen = selectedBlocks(), wire = single();
+  if (has(LINE_PARTS, name) && wire instanceof Wire && (wire.d.kind === "fiber" || wire.d.kind === "beam")) {     // into the selected line
+    const long = ([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]), [p, q] = wire.segments().reduce((a, b) => (long(b) > long(a) ? b : a));
+    addComponent(family, name, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+    sheet.focus();
+    return;
+  }
   let x = (stage.clientWidth / 2 - view.x) / view.scale, y = (stage.clientHeight / 2 - view.y) / view.scale;
   if (chosen.length === 1 && chosen[0].d.shape !== "frame") [x, y] = [chosen[0].d.x + chosen[0].w / 2 + (family === "circuit" ? 80 : 120), chosen[0].d.y];
   while (diagram.obstacles().some(b => inBox(grow(b.box(), 6), x, y))) y += 100;
@@ -958,7 +968,7 @@ for (const [family, entries] of Object.entries(LIBRARY)) {
   const [label, fill, edge] = FAMILIES[family], section = document.createElement("section");
   section.innerHTML = `<h3 style="background:${fill};color:${edge}">${label}</h3>` + entries.map(([name, glyph]) =>
     `<div draggable="true" data-name="${esc(name)}" title="Drag onto the sheet, or double-click">`
-    + `${family === "circuit" ? circuitIcon(name) : glyphIcon(glyph, GENERIC_DOMAIN[name] || family)}${esc(name)}</div>`).join("");
+    + `${family === "circuit" || has(LINE_PARTS, name) ? circuitIcon(name) : glyphIcon(glyph, GENERIC_DOMAIN[name] || family)}${esc(name)}</div>`).join("");
   section.addEventListener("dragstart", event => {
     event.dataTransfer.setData(MIME_NEW, family + "|" + event.target.dataset.name);
     event.dataTransfer.effectAllowed = "copy";
@@ -1643,7 +1653,7 @@ const COMMANDS = {
     if (wire instanceof Wire && wire.labelBox) turnLabel(wire, { 0: 270, 270: 90, 90: 0 }[wire.d.labelTurn || 0]);
     else eachBlock(b => b.turn());
   },
-  flip() { eachBlock(b => b.flip()); },
+  flip() { eachBlock(b => (b.d.part === "tap" ? b.swapSide() : b.flip())); },
   remove: removeSelected,
   duplicate() { insert(selectionData()); },
   selectAll() { select([...diagram.blocks.keys(), ...diagram.wires.keys()]); },
