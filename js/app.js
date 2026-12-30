@@ -793,6 +793,29 @@ function startBend(event, wire) {
   };
 }
 
+/** Drag the label of a connection. A click selects the connection. */
+function startLabel(event, wire) {
+  if (event.ctrlKey || event.metaKey) return startBend(event, wire);
+  const [x, y] = toSheet(event), [l, t, r, b] = wire.labelBox;
+  let moved = false;
+  select([wire.d.id]);
+  return {
+    move(e) {
+      const [u, v] = toSheet(e);
+      if (!moved && Math.hypot(u - x, v - y) * view.scale < 4) return;
+      moved = true;
+      wire.moveLabel((l + r) / 2 + u - x, (t + b) / 2 + v - y);
+      render();
+    },
+    end() { if (moved) finishChange(); },
+  };
+}
+
+function resetLabel() {
+  delete single().d.label;
+  finishChange();
+}
+
 function startWire(port) {
   const at = q => [q.block.d.x + q.x, q.block.d.y + q.y], colour = PORT_COLOUR[port.d.kind], [x, y] = at(port);
   /** Port under the cursor, or the nearest free port of the block under the cursor. */
@@ -863,6 +886,7 @@ sheet.addEventListener("pointerdown", event => {
     if (event.target.dataset.corner) drag = startResize(item);
     else if (port) drag = startWire(item.ports.get(port.dataset.port));
     else if (item instanceof Block) drag = startMove(event, item);
+    else if (event.target.dataset.label) drag = startLabel(event, item);
     else if (item instanceof Wire) drag = startBend(event, item);
     else drag = startRubberBand(event);
   }
@@ -1080,6 +1104,7 @@ function showSelection() {
     $("wire-kind").value = item.d.kind;
     $("wire-arrow").value = item.d.arrow;
     $("wire-colour").value = item.d.colour || "";
+    $("reset-label").hidden = !item.d.label;
   }
 }
 
@@ -1244,6 +1269,7 @@ function resetRoute() {
   finishChange();
 }
 $("reset-route").addEventListener("click", resetRoute);
+$("reset-label").addEventListener("click", resetLabel);
 
 // ---------------------------------------------------------------- files
 
@@ -1581,7 +1607,7 @@ const COMMANDS = {
   copy() { document.execCommand("copy"); },
   paste() { if (clipboard) insert(checkContent(JSON.parse(clipboard))); else say("Use Ctrl+V to paste from another tab."); },
   editNote: focusNote,
-  resetRoute,
+  resetRoute, resetLabel,
   help() { $("help").showModal(); },
   example() {
     addTab(checkContent(EXAMPLE));
@@ -1678,6 +1704,7 @@ sheet.addEventListener("contextmenu", event => {
   const entries = !item ? { paste: "Paste", selectAll: "Select all", fit: "Fit diagram" } : {
     ...(single() && { editNote: "Edit note" }),
     ...(item instanceof Wire && item.d.via.length && single() && { resetRoute: "Reset route" }),
+    ...(item instanceof Wire && item.d.label && single() && { resetLabel: "Reset label position" }),
     ...(single() && item instanceof Block && item.d.circuit && { editCircuit: "Edit circuit" }),
     ...(item instanceof Block && !Diagram.isLabel(item) && { makeBlock: "Put into a new block" }),
     ...(canSnapMany() && { snapLabels: "Snap label to block" }),

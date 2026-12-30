@@ -22,6 +22,7 @@ There are two versions, and both read and write the same `.bdg` files:
 | Change title, shape, symbol, ports | Select the block, use the panel on the right. Works for every block. |
 | Resize a block | Select it, drag the orange corner. |
 | Reroute a connection | Drag it to add a bend point. Double-click a bend point to remove it. |
+| Move the label of a connection | Web version: drag the text. *Reset label position* puts it back. |
 | Snap a text label to a block | Web version: select the label and choose the block under *Snap to*, or right-click it. It then moves with the block. *Position* keeps it above, below or beside the block. |
 | Draw an electrical circuit | Web version: use the parts of the *Circuit* list (see below). |
 | Several diagrams at once | Web version: every tab is a diagram of its own (see below). |
@@ -59,7 +60,7 @@ The desktop version shows parts and circuits as plain boxes and keeps their data
 
 The theme is saved with the diagram. *Standard* has coloured blocks. *Line drawing* is for figures: white boxes with thin black
 outlines, Helvetica Neue (Arial on computers without it, such as most Windows ones), red optical paths without arrowheads, black electrical ones with arrowheads. Amplifiers, mixers, circulators,
-sources, photodetectors and fiber loops are drawn as bare symbols with the title next to them. Exports have no legend and no file
+sources, photodetectors and fiber loops are drawn as bare symbols with the title and port names next to them. Exports have no legend and no file
 name. The colour of a single connection can be changed in its panel, in both themes. The desktop version opens these files with
 its own look, keeps the theme, and does not move snapped labels.
 

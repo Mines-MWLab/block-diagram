@@ -286,7 +286,7 @@ class Block {
         ends.set(b.d.id, [x, y]);
         boxes.push([x, y, x, y]);
       } else {
-        boxes.push(b.extent());
+        boxes.push(b.reach(q => this.inner.portUsed(q)));
       }
     }
     for (const w of this.inner.wires.values()) {
@@ -338,9 +338,27 @@ class Block {
     const cw = Math.max(...lines.map(s => textWidth(s, key)), ...notes.map(s => textWidth(s, "note")));
     const ch = lines.length * lineHeight(key) + notes.length * lineHeight("note");
     const side = ["T", "B", "R", "L"].find(s => !sides[s].length) || "corner";
-    const [x, y, align] = { T: [-cw / 2, -h / 2 - ch - 5, "middle"], B: [-cw / 2, h / 2 + 5, "middle"], R: [w / 2 + 7, -ch / 2, "start"],
+    let [x, y, align] = { T: [-cw / 2, -h / 2 - ch - 5, "middle"], B: [-cw / 2, h / 2 + 5, "middle"], R: [w / 2 + 7, -ch / 2, "start"],
       L: [-w / 2 - 7 - cw, -ch / 2, "end"], corner: [w / 2 + 4, -h / 2 - ch, "start"] }[side];
+    if (side === "corner" && this.look === "symbol") {         // clear of the port names on top
+      x = Math.max(x, ...[...sides.T].map((q, n) => (n - (sides.T.length - 1) / 2) * 20 + 13 + textWidth(q.name, "port")));
+    }
     this.caption = { lines, notes, x, y, w: cw, h: ch, align, key };
+  }
+
+  /** Where the port name of a bare symbol goes: outside, beside the line and clear of its arrowhead. */
+  nameBeside(q) {
+    return { L: [q.x - 4, q.y - 17, "end"], R: [q.x + 4, q.y - 17, "start"], T: [q.x + 7, q.y - 15, "start"],
+      B: [q.x + 7, q.y + 3, "start"] }[q.d.side];
+  }
+
+  /** Everything that is drawn: box, title and the port names outside. */
+  reach(used = () => true) {
+    const names = this.look === "symbol" ? [...this.ports.values()].filter(q => q.d.name && used(q)) : [];
+    return names.map(q => {
+      const [x, y, align] = this.nameBeside(q), left = this.d.x + x - (align === "end" ? textWidth(q.d.name, "port") : 0);
+      return [left, this.d.y + y, left + textWidth(q.d.name, "port"), this.d.y + y + lineHeight("port")];
+    }).reduce(unite, this.extent());
   }
 
   /** The box and the title next to it. */
@@ -470,7 +488,7 @@ class Block {
       out.push(drawLines(this.titleLines, "title", tx, y, tw, "middle", ink),
         drawLines(this.noteLines, "note", tx, y + this.titleLines.length * lineHeight("title"), tw, "middle", line ? ink : "#3C3C3C"));
       const lift = d.shape === "rect" || d.shape === "rounded" ? 0 : 7;            // keep clear of the lead line
-      const named = this.look === "symbol" ? [] : this.look === "circuit" ? [...this.ports.values()] : ports;
+      const named = this.look === "circuit" ? [...this.ports.values()] : ports;
       for (const q of named.filter(e => e.d.name)) {
         let [x, y0, align] = {
           L: [q.x + 5, q.y - 6 - lift, "start"], R: [q.x - 5, q.y - 6 - lift, "end"],
@@ -480,6 +498,7 @@ class Block {
           if ("TB".includes(q.d.side)) [x, align] = [q.x + 5, "start"];
           else y0 -= 7;
         }
+        if (this.look === "symbol") [x, y0, align] = this.nameBeside(q);
         out.push(drawLines([q.d.name], "port", x, y0, 0, align, line ? ink : darker(portColour[q.d.kind], 115)));
       }
     }
@@ -595,7 +614,39 @@ class Wire {
     return this.points.slice(1).map((q, n) => [this.points[n], q]);
   }
 
-  /** Text above the longest horizontal piece, or beside the longest vertical one. */
+  /** The point of the line closest to [x, y], as the part of its length before it (0 to 1), and that point. */
+  nearestPoint(x, y) {
+    const total = this.segments().reduce((sum, [p, q]) => sum + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
+    let before = 0, best = [Infinity, 0, this.points[0]];
+    for (const [p, q] of this.segments()) {
+      const u = Math.min(Math.max(x, Math.min(p[0], q[0])), Math.max(p[0], q[0]));
+      const v = Math.min(Math.max(y, Math.min(p[1], q[1])), Math.max(p[1], q[1])), away = Math.hypot(u - x, v - y);
+      if (away < best[0]) best = [away, (before + Math.hypot(u - p[0], v - p[1])) / (total || 1), [u, v]];
+      before += Math.hypot(q[0] - p[0], q[1] - p[1]);
+    }
+    return best.slice(1);
+  }
+
+  /** The point after this part of the length of the line. */
+  pointAt(part) {
+    const long = ([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]), pieces = this.segments();
+    let rest = part * pieces.reduce((sum, s) => sum + long(s), 0);
+    for (const s of pieces) {
+      const [p, q] = s, k = long(s);
+      if (rest <= k && k) return [p[0] + (q[0] - p[0]) * rest / k, p[1] + (q[1] - p[1]) * rest / k];
+      rest -= k;
+    }
+    return this.points[this.points.length - 1];
+  }
+
+  /** Put the middle of the label here. It is kept relative to the line, so that it moves along with it. */
+  moveLabel(x, y) {
+    const [part, [u, v]] = this.nearestPoint(x, y);
+    this.d.label = [Math.round(part * 1e4) / 1e4, Math.round(x - u), Math.round(y - v)];
+    this.placeLabel();
+  }
+
+  /** Where the user put it, else above the longest horizontal piece or beside the longest vertical one. */
   placeLabel() {
     this.labelLines = [];
     this.labelBox = null;
@@ -607,7 +658,11 @@ class Wire {
     this.labelLines = wrap(note, "label", horizontal ? Math.max(50, Math.abs(x1 - x0) - 16) : 120);
     const w = Math.max(...this.labelLines.map(s => textWidth(s, "label"))) + 6;
     const h = lineHeight("label") * this.labelLines.length;
-    const x = horizontal ? (x0 + x1) / 2 - w / 2 : x0 + 5, y = horizontal ? y0 - h - 3 : (y0 + y1) / 2 - h / 2;
+    let x = horizontal ? (x0 + x1) / 2 - w / 2 : x0 + 5, y = horizontal ? y0 - h - 3 : (y0 + y1) / 2 - h / 2;
+    if (this.d.label) {
+      const [part, dx, dy] = this.d.label, [u, v] = this.pointAt(part);
+      [x, y] = [u + dx - w / 2, v + dy - h / 2];
+    }
     this.labelBox = [x, y, x + w, y + h];
   }
 
@@ -626,6 +681,12 @@ class Wire {
     const distances = this.legs.map(leg => Math.min(1e9, ...leg.slice(1).map((q, n) =>
       Math.hypot(near(x, leg[n][0], q[0]), near(y, leg[n][1], q[1])))));
     return distances.indexOf(Math.min(...distances));
+  }
+
+  labelSvg({ exporting = false, selected = false }) {
+    const [l, t, r, b] = this.labelBox, colour = selected ? SELECT : this.colour();
+    return `<rect x="${n2(l)}" y="${n2(t)}" width="${n2(r - l)}" height="${n2(b - t)}" fill="white" fill-opacity=".84"${exporting ? "" : ' data-label="1"'}/>`
+      + drawLines(this.labelLines, "label", l, t, r - l, "middle", lineTheme() && !selected ? INK_LINE : darker(colour, 120));
   }
 
   svg({ exporting = false, selected = false }) {
@@ -658,11 +719,7 @@ class Wire {
     };
     if (arrow === "forward" || arrow === "both") head(p[p.length - 2], p[p.length - 1]);
     if (arrow === "back" || arrow === "both") head(p[1], p[0]);
-    if (this.labelBox) {
-      const [l, t, r, b] = this.labelBox;
-      out.push(`<rect x="${n2(l)}" y="${n2(t)}" width="${n2(r - l)}" height="${n2(b - t)}" fill="white" fill-opacity=".84"/>`,
-        drawLines(this.labelLines, "label", l, t, r - l, "middle", thin && !selected ? INK_LINE : darker(colour, 120)));
-    }
+    if (this.labelBox && !this.d.label) out.push(this.labelSvg({ exporting, selected }));
     if (selected) {
       for (const [x, y] of this.d.via) {
         out.push(`<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="white" stroke="${colour}" stroke-width="1.4"/>`);
@@ -722,7 +779,7 @@ class Diagram {
   /** Put a node into a line, which becomes two lines. Returns the node. */
   splitWire(wire, x, y) {
     const node = new Block({ ...newCircuitBlock("Node (junction)"), id: newId(), x, y }), { d } = wire;
-    const leg = wire.legAt(x, y), end = [node.d.id, "p1"];
+    const leg = wire.legAt(x, y), end = [node.d.id, "p1"], box = d.label && wire.labelBox;
     this.blocks.set(node.d.id, node);
     this.wires.delete(d.id);
     for (const half of [{ ...d, b: end, via: d.via.slice(0, leg), arrow: ["back", "both"].includes(d.arrow) ? "back" : "none" },
@@ -730,6 +787,7 @@ class Diagram {
       this.wires.set(half.id, new Wire(half, this));
     }
     this.routeAll();
+    if (box) this.wires.get(d.id).moveLabel((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
     return node;
   }
 
@@ -908,7 +966,7 @@ class Diagram {
 
   /** Box around everything, or null for an empty sheet. */
   bounds() {
-    const boxes = [...this.blocks.values()].map(b => grow(b.extent(), 6)).concat([...this.wires.values()].map(w => w.box()));
+    const boxes = [...this.blocks.values()].map(b => grow(b.reach(q => this.portUsed(q)), 6)).concat([...this.wires.values()].map(w => w.box()));
     return boxes.length ? boxes.reduce(unite) : null;
   }
 
@@ -923,7 +981,10 @@ class Diagram {
     return blocks.filter(b => b.d.shape === "frame").map(draw).join("")
       + ties.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SELECT}" stroke-dasharray="3 4"/>`).join("")
       + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("") + dots
-      + blocks.filter(b => b.d.shape !== "frame").map(draw).join("");
+      + blocks.filter(b => b.d.shape !== "frame").map(draw).join("")
+      // labels that were moved by hand lie on top, so that they can always be read and grabbed again
+      + [...this.wires.values()].filter(w => w.d.label && w.labelBox).map(w =>
+        `<g ${exporting ? 'data-name="Label"' : `class="wire" data-wire="${esc(w.d.id)}"`}>${w.labelSvg({ exporting, selected: selection.has(w.d.id) })}</g>`).join("");
   }
 }
 
@@ -1035,6 +1096,7 @@ function checkSheet(content) {
     w.id = claim(w.id);
     w.note = String(w.note);
     if (!/^#[0-9a-f]{6}$/i.test(w.colour)) delete w.colour;
+    if (!(Array.isArray(w.label) && w.label.length === 3 && w.label.every(Number.isFinite) && w.label[0] >= 0 && w.label[0] <= 1)) delete w.label;
     for (const end of ["a", "b"]) {
       if (!Array.isArray(w[end]) || !ports.has(w[end].join("\n"))) {
         throw new Error(`Connection "${w.id}" points to a block or port that is not in the file: ${[w[end]].flat().join(", ")}`);

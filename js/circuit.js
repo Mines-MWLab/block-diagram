@@ -180,7 +180,10 @@ function turnSheet(sheet, change, move) {
     [d.x, d.y] = move(d.x, d.y).map(v => v + 0);
     if (d.place) d.place = Object.keys(SIDE_VEC).find(s => SIDE_VEC[s].join() === move(...SIDE_VEC[d.place]).map(v => v + 0).join());
   }
-  for (const w of wires) w.via = w.via.map(([x, y]) => move(x, y).map(v => v + 0));
+  for (const w of wires) {
+    w.via = w.via.map(([x, y]) => move(x, y).map(v => v + 0));
+    if (w.label) w.label = [w.label[0], ...move(w.label[1], w.label[2]).map(v => v + 0)];
+  }
   return { blocks, wires };
 }
 
