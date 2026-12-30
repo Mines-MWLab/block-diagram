@@ -765,12 +765,14 @@ function startResize(block) {
         const { natural, pad } = block.frame, scale = (u - left - pad) / Math.max(natural, 40);
         block.d.scale = Math.min(3, Math.max(.25, Math.round(scale * 20) / 20));
       } else {
-        block.d.w = Math.max(40, snap(u - left, 20));
-        block.d.h = Math.max(20, snap(v - top, 20));
+        const some = (...sides) => block.d.ports.some(q => sides.includes(q.side)), free = block.d.shape !== "frame" && block.d.shape !== "text";
+        if (free) block.d.tight = true;
+        block.d.w = Math.max(free ? 20 : 40, snap(u - left, free && !some("L", "R") ? 10 : 20));
+        block.d.h = Math.max(20, snap(v - top, free && !some("T", "B") ? 10 : 20));
       }
       block.rebuild();
-      block.d.x = Math.round(left + block.w / 2);
-      block.d.y = Math.round(top + block.h / 2);
+      block.d.x = snap(left + block.w / 2);                    // keeps the ports on the grid
+      block.d.y = snap(top + block.h / 2);
       diagram.routeBlocks(new Set([block.d.id]));
       render();
     },
