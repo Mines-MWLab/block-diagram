@@ -72,6 +72,7 @@ file** that the program Block Diagram (https://mines-mwlab.github.io/block-diagr
 \`\`\`
 
 - \`format\` and \`version\` must be exactly these.
+- \`jumps\`: set it to \`true\` if the image draws small arcs where lines cross without a connection. Otherwise leave it out.
 - \`theme\`: \`"line"\` is a plain black line drawing with red optical paths. Leave the key out for the standard look with coloured blocks.
 - \`title\`, \`description\`: printed above the diagram. Leave them empty unless the image has a heading.
 

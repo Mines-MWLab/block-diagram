@@ -28,6 +28,7 @@ const THEMES = {
 };
 let theme = THEMES.standard;                                   // of the diagram that is open
 const lineTheme = () => theme === THEMES.line;
+let jumpLines = false;                                         // of the diagram that is open: small arcs where lines cross
 
 // ---------------------------------------------------------------- helpers
 
@@ -713,7 +714,20 @@ class Wire {
       + (turn ? `<g transform="rotate(${turn} ${n2(x)} ${n2(y)})">${text}</g>` : text);
   }
 
-  svg({ exporting = false, selected = false }) {
+  /** The line as an SVG path with arcs: they go up on horizontal pieces and to the right on vertical ones. */
+  jumpPath(ends, jumps) {
+    let path = `M${n2(ends[0][0])} ${n2(ends[0][1])}`;
+    for (let n = 1; n < ends.length; n++) {
+      const [dx, dy] = Routing.direction(this.points[n - 1], this.points[n]), along = ([, x, y]) => x * dx + y * dy;
+      for (const [, x, y, r] of jumps.filter(j => j[0] === n - 1).sort((a, b) => along(a) - along(b))) {
+        path += `L${n2(x - r * dx)} ${n2(y - r * dy)}A${n2(r)} ${n2(r)} 0 0 ${dx + dy > 0 ? 1 : 0} ${n2(x + r * dx)} ${n2(y + r * dy)}`;
+      }
+      path += `L${n2(ends[n][0])} ${n2(ends[n][1])}`;
+    }
+    return path;
+  }
+
+  svg({ exporting = false, selected = false, jumps = [] }) {
     const [, , style] = WIRE_KINDS[this.d.kind], colour = selected ? SELECT : this.colour(), thin = lineTheme();
     const optical = this.d.kind === "fiber" || this.d.kind === "beam", arrow = thin && optical ? "none" : this.d.arrow;
     const width = selected ? 2.4 : thin || this.inCircuit() ? CIRCUIT_PEN : 1.8, p = this.points, ends = p.map(q => [...q]), out = [];
@@ -728,7 +742,7 @@ class Wire {
     }
     const line = ends.map(q => n2(q[0]) + "," + n2(q[1])).join(" ");
     if (!exporting) out.push(`<polyline points="${line}" fill="none" stroke="transparent" stroke-width="10"/>`);
-    out.push(`<polyline points="${line}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linejoin="round"`
+    out.push(`<${jumps.length ? `path d="${this.jumpPath(ends, jumps)}"` : `polyline points="${line}"`} fill="none" stroke="${colour}" stroke-width="${width}" stroke-linejoin="round"`
       + `${style === "dash" ? ` stroke-dasharray="${4 * width} ${3 * width}"` : ""}/>`);
     const head = (start, tip) => {
       const [dx, dy] = Routing.direction(start, tip);
@@ -759,7 +773,9 @@ class Diagram {
   /** inside: this is the circuit of a block, drawn in the theme of the diagram around it. */
   constructor(content, inside = false) {
     if (!inside) {
-      this.info = { title: content.title, description: content.description, ...(content.theme && { theme: content.theme }) };
+      this.info = { title: content.title, description: content.description, ...(content.theme && { theme: content.theme }),
+        ...(content.jumps && { jumps: true }) };
+      jumpLines = Boolean(content.jumps);
       theme = THEMES[content.theme] || THEMES.standard;
     }
     this.blocks = new Map(content.blocks.map(d => [d.id, new Block(d)]));
@@ -831,6 +847,45 @@ class Diagram {
     this.routeAll();
     if (box) this.wires.get(d.id).moveLabel((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
     return node;
+  }
+
+  /** Where lines cross without being connected: for every line that jumps, its arcs as [piece, x, y, radius]. */
+  jumps(dots) {
+    const arcs = new Map(), flat = [], tall = [], EPS = .01, size = 5;
+    for (const w of this.wires.values()) {
+      const pieces = w.segments(), heads = lineTheme() && ["fiber", "beam"].includes(w.d.kind) ? "none" : w.d.arrow;
+      pieces.forEach(([p, q], n) => {
+        const along = Math.abs(p[1] - q[1]) < EPS ? 0 : Math.abs(p[0] - q[0]) < EPS ? 1 : -1;
+        if (along < 0) return;
+        // keep clear of the ports and arrowheads at the two ends of the line
+        const first = n ? 0 : ["back", "both"].includes(heads) ? 13 : 4, last = n < pieces.length - 1 ? 0 : ["forward", "both"].includes(heads) ? 13 : 4;
+        const up = p[along] < q[along];
+        (along ? tall : flat).push({ w, n, at: p[1 - along], from: up ? p[along] : q[along], to: up ? q[along] : p[along],
+          low: up ? first : last, high: up ? last : first, hits: [] });
+      });
+    }
+    const inside = (s, v) => v > s.from + EPS && v < s.to - EPS;
+    for (const f of flat) {
+      for (const t of tall) {
+        if (!inside(f, t.at) || !inside(t, f.at) || dots.some(([x, y]) => Math.hypot(x - t.at, y - f.at) < 1)) continue;
+        f.hits.push(t.at);
+        t.hits.push(f.at);
+      }
+    }
+    const room = (s, v) => Math.min(size, v - s.from - s.low, s.to - s.high - v, ...s.hits.filter(h => Math.abs(h - v) > EPS).map(h => Math.abs(h - v) / 2));
+    const add = (s, x, y, r) => {
+      const list = arcs.get(s.w) || [];
+      arcs.set(s.w, list);
+      if (!list.some(e => e[0] === s.n && Math.hypot(e[1] - x, e[2] - y) < 1)) list.push([s.n, x, y, r]);
+    };
+    for (const f of flat) {                                    // the horizontal line jumps, unless only the vertical one has room
+      for (const x of f.hits) {
+        const others = tall.filter(t => Math.abs(t.at - x) < EPS && inside(t, f.at)), a = room(f, x), b = Math.min(...others.map(t => room(t, f.at)));
+        if (a >= 3 || a >= b) add(f, x, f.at, Math.max(a, 2));
+        else others.forEach(t => add(t, x, f.at, Math.max(b, 2)));
+      }
+    }
+    return arcs;
   }
 
   /** Points where three or more pieces of one circuit line meet: they get a dot. */
@@ -1016,7 +1071,8 @@ class Diagram {
   /** inside: for the block around this circuit, which draws the terminals itself. */
   svg({ exporting = false, selection = new Set(), inside = false } = {}) {
     const used = q => this.portUsed(q), blocks = [...this.blocks.values()].filter(b => !inside || b.d.part !== "terminal");
-    const dots = this.junctions().map(([x, y]) => `<circle cx="${n2(x)}" cy="${n2(y)}" r="3.4" fill="${lineTheme() ? INK_LINE : INK}"`
+    const joints = this.junctions(), jumps = jumpLines ? this.jumps(joints) : new Map();
+    const dots = joints.map(([x, y]) => `<circle cx="${n2(x)}" cy="${n2(y)}" r="3.4" fill="${lineTheme() ? INK_LINE : INK}"`
       + `${exporting ? "" : ' pointer-events="none"'}/>`).join("");
     /** An in-line tap looks like a piece of the connection it sits in. */
     const lineColour = b => (b.d.part === "tap" ? ["p1", "p2"].map(port => [...this.wires.values()].find(w =>
@@ -1026,7 +1082,7 @@ class Diagram {
       .map(b => [b.d, this.blocks.get(b.d.follow).d]);         // shows which block a selected label is snapped to
     return blocks.filter(b => b.d.shape === "frame").map(draw).join("")
       + ties.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SELECT}" stroke-dasharray="3 4"/>`).join("")
-      + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("") + dots
+      + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id), jumps: jumps.get(w) })).join("") + dots
       + blocks.filter(b => b.d.shape !== "frame").map(draw).join("")
       + blocks.filter(b => b.d.titleAt && b.caption).map(b => `<g transform="translate(${b.d.x} ${b.d.y})" `
         + `${exporting ? 'data-name="Title"' : `class="block" data-block="${esc(b.d.id)}"`}>${b.captionSvg(exporting)}</g>`).join("")
@@ -1088,6 +1144,7 @@ function checkContent(content) {
   if ((content.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
   const out = { title: String(content.title ?? ""), description: String(content.description ?? ""), ...checkSheet(content) };
   if (has(THEMES, content.theme) && content.theme !== "standard") out.theme = content.theme;
+  if (content.jumps === true) out.jumps = true;
   return out;
 }
 

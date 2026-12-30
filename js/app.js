@@ -153,7 +153,7 @@ function show(content, into = []) {
     const circuit = diagram.blocks.get(id)?.d.circuit;
     if (!circuit) break;
     parents.push({ diagram, id, view: v });
-    diagram = new Diagram({ title: "", description: "", theme: diagram.info.theme, ...clone(circuit) });
+    diagram = new Diagram({ title: "", description: "", theme: diagram.info.theme, jumps: diagram.info.jumps, ...clone(circuit) });
   }
 }
 
@@ -1124,6 +1124,7 @@ function showSelection() {
   if (page === "diagram") {
     fill($("info-title"), diagram.info.title);
     fill($("info-text"), diagram.info.description);
+    $("info-jumps").checked = Boolean(diagram.info.jumps);
   } else if (page === "many") {
     $("many-count").textContent = `${selection.size} items selected`;
     $("snap-labels").hidden = !canSnapMany();
@@ -1192,6 +1193,13 @@ function blockChanged() {
   commit();
 }
 
+$("info-jumps").addEventListener("change", () => {
+  commit();
+  jumpLines = $("info-jumps").checked;
+  const { jumps, ...info } = diagram.info;
+  diagram.info = jumpLines ? { ...info, jumps: true } : info;
+  finishChange();
+});
 for (const id of ["info-title", "info-text"]) {
   $(id).addEventListener("input", () => {
     diagram.info = { ...diagram.info, title: $("info-title").value, description: $("info-text").value };

@@ -52,6 +52,7 @@
       <h2>Diagram</h2>
       <label>Title <input id="info-title" placeholder="e.g. Fiber delay test, run 1"></label>
       <label class="tall">Description <textarea id="info-text" placeholder="Anything that belongs to the whole setup: dataset, date, operating conditions ..."></textarea></label>
+      <label class="row" title="Shows that the lines pass each other and are not connected"><input id="info-jumps" type="checkbox"> Draw a small jump where connections cross</label>
     </section>
     <section id="page-circuit" hidden>
       <h2>Circuit in a block</h2>
@@ -124,6 +125,7 @@
     <tr><th>Resize a block</th><td>Select it and drag the orange corner.</td></tr>
     <tr><th>Reroute a connection</th><td>Drag it to add a bend point. Double-click a bend point to remove it.</td></tr>
     <tr><th>Tap an optical line</th><td>Drop "In-line optical tap" on the line, or select the line and double-click the tap in the list. Flip puts the branch on the other side.</td></tr>
+    <tr><th>Show crossings as jumps</th><td>Click an empty spot of the sheet, then tick "Draw a small jump where connections cross" on the right. It applies to the whole diagram.</td></tr>
     <tr><th>Move a title</th><td>Drag a title that stands next to its component: symbols in "Line drawing", circuit parts and circuit blocks. "Reset title position" puts it back.</td></tr>
     <tr><th>Move a connection's label</th><td>Drag the text. It then stays at that place along the connection. "Reset label position" puts it back. R turns the text of the selected connection.</td></tr>
     <tr><th>Select several</th><td>Drag a box around them, or Ctrl+click.</td></tr>
@@ -145,10 +147,10 @@
 </dialog>
 <script src="js/library.js?v=8b708aee"></script>
 <script src="js/routing.js?v=e51792b5"></script>
-<script src="js/diagram.js?v=d9864d25"></script>
+<script src="js/diagram.js?v=2c861fc1"></script>
 <script src="js/circuit.js?v=714b60da"></script>
-<script src="js/handoff.js?v=ce92921c"></script>
+<script src="js/handoff.js?v=e59fbebb"></script>
 <script src="js/portable.js?v=8849b6fa"></script>
-<script src="js/app.js?v=825b9ab1"></script>
+<script src="js/app.js?v=967efd56"></script>
 </body>
 </html>
