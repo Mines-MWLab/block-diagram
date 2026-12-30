@@ -56,7 +56,8 @@
       <label class="row"><input id="block-show" type="checkbox"> Show note on the diagram</label>
       <label class="row">Family <select id="block-domain"></select></label>
       <label class="row">Shape <select id="block-shape"></select></label>
-      <label class="row">Symbol <select id="block-glyph"></select></label>
+      <div class="row"><span id="glyph-label">Symbol</span> <select id="block-glyph" hidden></select>
+        <button id="glyph-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="glyph-label glyph-button"></button></div>
       <div id="label-snap" hidden>
         <label class="row">Snap to <select id="block-follow"></select></label>
         <label class="row">Position <select id="block-place"></select></label>
@@ -82,6 +83,7 @@
 </main>
 <footer id="status" role="status"></footer>
 <menu id="context" hidden></menu>
+<div id="glyph-list" role="listbox" aria-labelledby="glyph-label" hidden></div>
 <input id="file" type="file" accept=".bdg" hidden>
 <dialog id="ask"><p></p><div class="buttons"></div></dialog>
 <dialog id="help">

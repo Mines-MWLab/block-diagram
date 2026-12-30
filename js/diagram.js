@@ -149,6 +149,7 @@ const RAYS = [...Array(8).keys()].map(n => [Math.cos(n * Math.PI / 8), Math.sin(
   .map(([x, y]) => `<polyline points="${n2(-9 - 7 * x)},${n2(-7 * y)} ${n2(-9 + 7 * x)},${n2(7 * y)}"/>`).join("");
 const PEAK = [...Array(33).keys()].map(n => n - 16).map(x => x + "," + n2(9 - 18 / (1 + (x / 2.2) ** 2))).join(" ");
 const LINE_GLYPHS = { laser: RAYS + '<polyline points="-9,0 17,0"/>', cavity: `<polyline points="${PEAK}"/>` };
+const OPTICAL_ISOLATOR = '<polyline points="-17,0 8,0"/><polygon points="17,0 6.5,-4 6.5,4" fill="currentColor"/>';   // just an arrow
 const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/>';     // a box inside the box
 
 /** How the line drawing theme shows a block: "symbol", "boxed" (symbol in a box) or "" (box with the title inside). */
@@ -289,8 +290,10 @@ class Block {
       return `<circle r="${w / 2}" fill="white"/><g transform="scale(${n2(scale)})">${glyphSvg(name, INK_LINE, n2(1.5 / scale))}</g>`;
     }
     const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5], many = name === "sine" ? Math.min(channels(d), 3) : 1;
-    const scale = Math.min(1.8, (w * (box[2] - box[0]) - 12) / (many * 34), (h * (box[3] - box[1]) - 12 - this.topRoom - this.bottomRoom) / 24);
-    const art = (LINE_GLYPHS[name] || GLYPHS[name]).replace(INNER_FRAME, ""), colour = name === "laser" ? optical : INK_LINE;
+    const [gw, gh] = DIRECTIONAL.has(name) && d.angle % 180 ? [24, 34] : [34, 24];
+    const scale = Math.min(1.8, (w * (box[2] - box[0]) - 12) / (many * gw), (h * (box[3] - box[1]) - 12 - this.topRoom - this.bottomRoom) / gh);
+    const arrow = name === "isolator" && d.ports.some(q => q.kind === "opt");              // the RF one keeps its usual symbol
+    const art = (arrow ? OPTICAL_ISOLATOR : LINE_GLYPHS[name] || GLYPHS[name]).replace(INNER_FRAME, ""), colour = name === "laser" ? optical : INK_LINE;
     let out = this.outline(`fill="white" ${pen}`);
     for (let n = 0; n < many; n++) {
       out += `<g transform="translate(${n2((n - (many - 1) / 2) * 30 * scale)} ${n2((this.topRoom - this.bottomRoom) / 2)}) scale(${n2(scale)})${turn}">`

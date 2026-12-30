@@ -553,6 +553,42 @@ function fill(field, text) {
   if (field.value !== text) field.value = text;
 }
 
+/** Small picture of a symbol as it would look on this block, in the theme of the diagram. "" is no symbol. */
+function glyphThumbnail(block, name) {
+  if (!lineTheme()) return name ? glyphIcon(name, block.d.domain) : '<svg width="44" height="30"></svg>';
+  const sample = new Block({ ...block.d, glyph: name, shape: "rect", title: "", note: "", w: 80, h: 60, angle: 0, mirror: false,
+    ports: block.d.ports.map(q => ({ ...q, name: "" })) });
+  const art = sample.look ? sample.lineSymbol() : sample.outline(`fill="white" stroke="${INK_LINE}" stroke-width="1.5"`);
+  const w = Math.max(sample.w + 4, (sample.h + 4) * 44 / 30), h = w * 30 / 44;
+  return `<svg width="44" height="30" viewBox="${-w / 2} ${-h / 2} ${w} ${h}" font-family="${esc(theme.family)}">${art}</svg>`;
+}
+
+const glyphEntry = (block, name) => glyphThumbnail(block, name) + `<span>${esc(name || "None")}</span>`;
+
+function showGlyph(block) {
+  $("glyph-button").innerHTML = glyphEntry(block, $("block-glyph").value);
+}
+
+function openGlyphs() {
+  const list = $("glyph-list"), block = single(), now = $("block-glyph").value, r = $("glyph-button").getBoundingClientRect();
+  list.innerHTML = ["", ...Object.keys(GLYPHS)].map(name => `<button role="option" tabindex="-1" data-glyph="${name}" `
+    + `aria-selected="${name === now}">${glyphEntry(block, name)}</button>`).join("");
+  list.hidden = false;
+  $("glyph-button").setAttribute("aria-expanded", "true");
+  const below = innerHeight - r.bottom - 8, up = below < list.offsetHeight && r.top > below;
+  list.style.maxHeight = Math.min(420, (up ? r.top : below) - 8) + "px";
+  list.style.left = Math.max(4, r.right - list.offsetWidth) + "px";
+  list.style.top = (up ? r.top - list.offsetHeight - 3 : r.bottom + 3) + "px";
+  list.querySelector("[aria-selected=true]").focus();
+}
+
+function closeGlyphs(refocus = false) {
+  if ($("glyph-list").hidden) return;
+  $("glyph-list").hidden = true;
+  $("glyph-button").setAttribute("aria-expanded", "false");
+  if (refocus) $("glyph-button").focus();
+}
+
 const blockName = block => block.d.title.replace(/\s+/g, " ").trim() || block.d.type;
 
 /** Snapping of a text label: the blocks it can follow, the nearest one first. */
@@ -569,6 +605,7 @@ function showSnapping(label) {
 }
 
 function showSelection() {
+  closeGlyphs();
   const item = single();
   const page = !selection.size ? "diagram" : item instanceof Block ? "block" : item instanceof Wire ? "wire" : "many";
   for (const name of ["diagram", "block", "wire", "many"]) $("page-" + name).hidden = name !== page;
@@ -587,6 +624,7 @@ function showSelection() {
     $("block-domain").value = d.domain;
     $("block-shape").value = d.shape;
     $("block-glyph").value = has(GLYPHS, d.glyph) ? d.glyph : "";
+    showGlyph(item);
     showPorts(d.ports);
     showSnapping(item);
   } else {
@@ -632,6 +670,7 @@ function blockChanged() {
   const dropped = diagram.fixWires(block);
   if (dropped) say(`${dropped} connection(s) removed because the port was removed or changed type`);
   render();
+  showGlyph(block);
   showSnapping(block);
   commit();
 }
@@ -660,6 +699,32 @@ for (const id of ["block-show", "block-domain", "block-shape", "block-glyph"]) {
     blockChanged();
   });
 }
+$("glyph-button").addEventListener("click", () => { if ($("glyph-list").hidden) openGlyphs(); else closeGlyphs(); });
+$("glyph-list").addEventListener("click", event => {
+  const chosen = event.target.closest("[data-glyph]");
+  if (!chosen) return;
+  $("block-glyph").value = chosen.dataset.glyph;
+  closeGlyphs(true);
+  $("block-glyph").dispatchEvent(new Event("change"));
+});
+$("glyph-list").addEventListener("keydown", event => {
+  event.stopPropagation();                                     // arrows and letters belong to the list here, not to the sheet
+  const all = [...$("glyph-list").children], at = all.indexOf(document.activeElement), last = all.length - 1;
+  const move = { ArrowLeft: at - 1, ArrowRight: at + 1, ArrowUp: at - 2, ArrowDown: at + 2, Home: 0, End: last }[event.key];
+  if (event.key === "Escape" || event.key === "Tab") {
+    event.preventDefault();
+    closeGlyphs(true);
+  } else if (move !== undefined) {
+    event.preventDefault();
+    all[Math.min(last, Math.max(0, move))].focus();
+  } else if (/^[a-z]$/i.test(event.key) && !event.ctrlKey && !event.metaKey) {
+    const fits = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(b => b.dataset.glyph.startsWith(event.key.toLowerCase()));
+    fits?.focus();
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (!$("glyph-list").contains(event.target) && !$("glyph-button").contains(event.target)) closeGlyphs();
+});
 $("block-follow").addEventListener("change", () => {
   const d = single().d;
   delete d.place;
