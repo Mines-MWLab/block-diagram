@@ -7,7 +7,7 @@ P = QtCore.QPointF
 W, H = 36, 24
 
 # Symbols that point along the signal path: these turn with the block when it is rotated or flipped.
-DIRECTIONAL = {"laser", "amp", "split", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
+DIRECTIONAL = {"laser", "amp", "split", "wilkinson", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
                "lens", "fiber", "mirror", "bs", "term", "tee", "balun", "diode", "antenna", "polarizer", "plates"}
 
 
@@ -84,6 +84,12 @@ def vatten(p):
 def split(p):
     _line(p, -17, 0, -5, 0)
     _line(p, 17, -8, 5, -8, -5, 0, 5, 8, 17, 8)
+
+
+def wilkinson(p):
+    _line(p, -17, 0, -10, 0)
+    _line(p, 17, -9, -3, -9, -10, 0, -3, 9, 17, 9)
+    _line(p, 8, -9, 8, -6, 11, -5, 5, -3, 11, -1, 5, 1, 11, 3, 5, 5, 8, 6, 8, 9)
 
 
 def combine(p):

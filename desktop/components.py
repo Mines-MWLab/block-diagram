@@ -105,6 +105,7 @@ LIBRARY = {
         ("RF attenuator", "atten", _THRU_RF),
         ("Variable RF attenuator", "vatten", _THRU_RF + "; ctrl dc B in"),
         ("RF splitter", "split", "- rf L in; - rf R out; - rf R out"),
+        ("Wilkinson divider", "wilkinson", "- rf L in; - rf R out; - rf R out"),
         ("RF combiner", "combine", "- rf L in; - rf L in; - rf R out"),
         ("Directional coupler", "tap", _THRU_RF + "; cpl rf B out"),
         ("RF circulator", "circulator", "1 rf L io; 2 rf R io; 3 rf B io"),
