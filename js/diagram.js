@@ -162,7 +162,7 @@ const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/
 function lineLook(d) {
   if (!has(GLYPHS, d.glyph) || (NO_SYMBOL.has(d.glyph) && !(d.glyph === "phase" && d.domain === "rf"))) return "";   // an EOM stays a box
   const plain = d.shape === "rect" || d.shape === "rounded", bare = CIRCLES.has(d.glyph) || LOOPS.has(d.glyph)
-    || d.glyph === "amp" || d.glyph === "pd";
+    || d.glyph === "amp" || d.glyph === "pd" || (d.glyph === "term" && d.domain === "rf");
   return plain && bare && !(d.glyph === "sine" && channels(d) > 1) ? "symbol" : "boxed";
 }
 const channels = d => d.ports.filter(q => q.dir === "out").length;
@@ -246,7 +246,8 @@ class Block {
     this.bottomRoom = sides.B.some(e => e.name) ? 10 : 0;
     if (this.look === "symbol") {
       const s = Math.max(40, ceil20(Math.trunc(d.h)), 20 * count), long = d.glyph === "pd" ? ceil20(s * .6) : ceil20(s * 1.3);
-      [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : d.angle % 180 ? [s, long] : [long, s];
+      if (d.glyph === "term") this.w = this.h = ceil20(s * .6);
+      else [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : d.angle % 180 ? [s, long] : [long, s];
     } else {
       this.w = Math.max(this.w, ceil20(46 + 2 * Math.max(labelRoom("L"), labelRoom("R"))));
       this.h = ceil20(Math.max(Math.trunc(d.h), 40, 20 * Math.max(sides.L.length, sides.R.length)));
@@ -395,6 +396,10 @@ class Block {
         const r = Math.max(w, h) * .43;
         return `<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})"><path d="M${n2(-r / 2)} ${n2(-r)}A${n2(r)} ${n2(r)} 0 0 1 `
           + `${n2(-r / 2)} ${n2(r)}Z" fill="${INK_LINE}"/></g>`;
+      }
+      if (name === "term") {                                   // without its own lead: the connection ends at the resistor
+        const scale = w / 25, art = GLYPHS.term.replace('<polyline points="-17,0 -8,0"/><rect ', '<rect fill="white" ');
+        return `<g transform="${turn.trim()} scale(${n2(scale)}) translate(-4.5 0)">${glyphSvg(art, INK_LINE, n2(1.5 / scale))}</g>`;
       }
       if (LOOPS.has(name)) {                                   // fiber loops standing on the line
         const s = Math.min(w, h), r = s * .22, [along, up] = w >= h ? [[1, 0], [0, -1]] : [[0, 1], [1, 0]];

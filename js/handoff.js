@@ -140,7 +140,7 @@ A wire outside connects to it with \`"a": ["supply", "plus"]\`.
 
 ### In the line drawing theme
 
-- Amplifiers, mixers, RF phase shifters, circulators, single sources, summing junctions, photodetectors, fiber spools and polarization controllers are
+- Amplifiers, mixers, RF phase shifters, RF terminations, circulators, single sources, summing junctions, photodetectors, fiber spools and polarization controllers are
   drawn as the bare symbol, about 60 x 60. Other blocks are boxes.
 - A block with a symbol has its title outside: above it, or on another side if there are ports on top. Leave room for it.
   A block without a symbol, or with \`pid\`, \`phase\` (outside the RF family) or \`box\`, has its title inside.
