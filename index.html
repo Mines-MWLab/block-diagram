@@ -17,6 +17,7 @@
     <button data-do="save" title="Ctrl+S">Save</button>
     <button data-do="saveAs" title="Ctrl+Shift+S">Save as</button>
     <button data-do="exportPdf" title="Ctrl+E">Export PDF</button>
+    <button data-do="exportSvg" title="For Illustrator and other drawing programs">Export SVG</button>
     <button data-do="exportPng">Export PNG</button>
     <i></i>
     <button data-do="undo" title="Ctrl+Z">Undo</button>
@@ -27,6 +28,7 @@
     <button data-do="remove" title="Del">Delete</button>
     <i></i>
     <button data-do="fit" title="Ctrl+0">Fit</button>
+    <select id="theme" aria-label="Theme" title="Theme: how this diagram looks"></select>
     <button data-do="example">Example</button>
     <button data-do="help">Help</button>
   </nav>
@@ -55,6 +57,10 @@
       <label class="row">Family <select id="block-domain"></select></label>
       <label class="row">Shape <select id="block-shape"></select></label>
       <label class="row">Symbol <select id="block-glyph"></select></label>
+      <div id="label-snap" hidden>
+        <label class="row">Snap to <select id="block-follow"></select></label>
+        <label class="row">Position <select id="block-place"></select></label>
+      </div>
       <table id="ports"><thead><tr><th>Port</th><th>Signal</th><th>Side</th><th>Direction</th><th></th></tr></thead><tbody></tbody></table>
       <button id="add-port">Add port</button>
     </section>
@@ -64,11 +70,13 @@
       <label class="tall">Note <textarea id="wire-note" placeholder="Cable, length, power level ..."></textarea></label>
       <label class="row">Type <select id="wire-kind"></select></label>
       <label class="row">Arrow <select id="wire-arrow"></select></label>
+      <label class="row">Colour <select id="wire-colour"></select></label>
       <button id="reset-route" title="Drag a connection to add a bend point, double-click a bend point to remove it">Reset route</button>
     </section>
     <section id="page-many" hidden>
       <h2 id="many-count"></h2>
       <p>Drag to move them together. Ctrl+C and Ctrl+V copy them, also into another diagram tab.</p>
+      <button id="snap-labels" hidden>Snap label to block</button>
     </section>
   </aside>
 </main>
@@ -87,16 +95,20 @@
     <tr><th>Resize a block</th><td>Select it and drag the orange corner.</td></tr>
     <tr><th>Reroute a connection</th><td>Drag it to add a bend point. Double-click a bend point to remove it.</td></tr>
     <tr><th>Select several</th><td>Drag a box around them, or Ctrl+click.</td></tr>
+    <tr><th>Snap a label to a block</th><td>Select the text label and choose the block under "Snap to", or right-click it. The label then moves with the block. "Position" keeps it above, below or beside the block.</td></tr>
+    <tr><th>Theme</th><td>Choose it at the top. It is saved with the diagram. "Line drawing" is black and white with red optical paths, for figures: no arrows on optical paths, no legend.</td></tr>
     <tr><th>Zoom, move around</th><td>Mouse wheel, drag with the middle button or with Space held down.</td></tr>
     <tr><th>Keys</th><td>R rotate, F flip, Del delete, arrows nudge, Ctrl+C / X / V copy, cut, paste, Ctrl+D duplicate, Ctrl+Z / Y undo, redo, Ctrl+S save, Ctrl+E export PDF, Ctrl+0 fit.</td></tr>
     <tr><th>Files</th><td>.bdg files are the same as in the desktop program. Drop one on the sheet to open it. Chrome and Edge save back to the same file, other browsers download a copy.</td></tr>
-    <tr><th>PDF</th><td>Choose "Save as PDF" in the print window that opens.</td></tr>
+    <tr><th>PDF</th><td>Choose "Save as PDF" in the print window that opens. The font (Arial) is embedded.</td></tr>
+    <tr><th>SVG</th><td>For Illustrator. "Editable text" can be retyped and uses Arial. "Text as shapes" needs no font at all (Chrome and Edge only).</td></tr>
   </table>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <script src="js/library.js"></script>
 <script src="js/routing.js"></script>
 <script src="js/diagram.js"></script>
+<script src="js/portable.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

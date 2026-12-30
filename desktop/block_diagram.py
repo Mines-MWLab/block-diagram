@@ -670,7 +670,7 @@ class Scene(QtWidgets.QGraphicsScene):
 
     # --- content
     def to_dict(self):
-        return {"title": self.info["title"], "description": self.info["description"],
+        return {**self.info,
                 "blocks": [b.d for b in self.blocks.values()], "wires": [w.d for w in self.wires.values()]}
 
     def load(self, content):
@@ -679,7 +679,7 @@ class Scene(QtWidgets.QGraphicsScene):
         for item in list(self.wires.values()) + list(self.blocks.values()):
             self.removeItem(item)
         self.blocks, self.wires = {}, {}
-        self.info = {"title": content["title"], "description": content["description"]}
+        self.info = {k: v for k, v in content.items() if k not in ("blocks", "wires")}
         for d in content["blocks"]:
             self.add_block(d)
         for d in content["wires"]:
@@ -1260,7 +1260,7 @@ class Properties(QtWidgets.QStackedWidget):
     def apply_info(self):
         if self.loading:
             return
-        self.scene.info = {"title": self.info_title.text(), "description": self.info_text.toPlainText()}
+        self.scene.info = {**self.scene.info, "title": self.info_title.text(), "description": self.info_text.toPlainText()}
         self.edited.emit(True)
 
     def refresh_block(self):
@@ -1355,6 +1355,8 @@ def check_content(content):
         raise ValueError("This file was saved by a newer version of the program.")
     out = {"title": str(content.get("title", "")), "description": str(content.get("description", "")),
            "blocks": [], "wires": []}
+    if "theme" in content:                                     # only the web version has themes, keep its choice
+        out["theme"] = str(content["theme"])
     ports = {}
     for d in content.get("blocks", []):
         block = new_block("generic", "Generic block")

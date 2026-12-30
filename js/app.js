@@ -29,9 +29,9 @@ function say(text) {
 // ---------------------------------------------------------------- drawing
 
 sheet.insertAdjacentHTML("afterbegin", SVG_DEFS);
-sheet.setAttribute("font-family", FONT_FAMILY);
 
 function render() {
+  sheet.setAttribute("font-family", theme.family);
   $("content").innerHTML = diagram.svg({ selection });
   $("hint").hidden = diagram.blocks.size > 0;
 }
@@ -67,6 +67,7 @@ function fit() {
 }
 
 function updateTitle() {
+  $("theme").value = diagram.info.theme || "standard";
   const star = modified() ? "*" : "", name = file.name || "Untitled";
   $("name").textContent = star + name;
   $("name").title = name;
@@ -186,12 +187,44 @@ function innerWires() {
 
 function nudge(dx, dy) {
   for (const w of innerWires()) w.d.via = w.d.via.map(([x, y]) => [x + dx, y + dy]);
-  for (const b of selectedBlocks()) {
-    b.d.x = snap(b.d.x + dx);
-    b.d.y = snap(b.d.y + dy);
-  }
+  diagram.mover(selectedBlocks())(dx, dy);
   diagram.routeAll();
   render();
+  showSelection();
+  commit();
+}
+
+/** Snap the selected labels to the one other selected block, or each to the block nearest to it. */
+function snapLabels() {
+  const labels = selectedBlocks().filter(Diagram.isLabel), others = selectedBlocks().filter(b => !Diagram.isLabel(b));
+  if (!labels.length || others.length > 1) return;
+  commit();
+  for (const label of labels) {
+    const target = others[0] || diagram.nearest(label);
+    if (!target) return say("There is no block to snap to yet.");
+    if (label.d.follow !== target.d.id) delete label.d.place;
+    label.d.follow = target.d.id;
+  }
+  finishChange();
+  say(labels.length === 1 ? `Snapped to "${blockName(diagram.blocks.get(labels[0].d.follow))}". The label now moves with it.`
+    : "The labels now move with their block.");
+}
+
+function releaseLabels() {
+  for (const b of selectedBlocks()) {
+    delete b.d.follow;
+    delete b.d.place;
+  }
+  finishChange();
+}
+
+function setTheme(name) {
+  commit();
+  const data = diagram.toData();
+  delete data.theme;
+  diagram = new Diagram(name === "standard" ? data : { ...data, theme: name });
+  render();
+  showSelection();
   commit();
 }
 
@@ -210,6 +243,8 @@ function insert(data) {
   while (data.blocks.some(d => taken.has((d.x + shift) + "," + (d.y + shift)))) shift += 40;
   for (const d of data.blocks) {
     const block = new Block({ ...d, id: ids.get(d.id), x: d.x + shift, y: d.y + shift });
+    if (ids.has(d.follow)) block.d.follow = ids.get(d.follow);
+    else delete block.d.follow;
     diagram.blocks.set(block.d.id, block);
   }
   for (const d of data.wires) {
@@ -275,18 +310,15 @@ function startMove(event, block) {
   } else if (!was) {
     select([block.d.id]);
   }
-  const blocks = selectedBlocks().map(b => [b, b.d.x, b.d.y]), ids = new Set(blocks.map(e => e[0].d.id));
-  const wires = innerWires().map(w => [w, w.d.via]), [, x0, y0] = blocks.find(e => e[0] === block);
+  const ids = new Set(selectedBlocks().map(b => b.d.id)), moveBy = diagram.mover(selectedBlocks());
+  const wires = innerWires().map(w => [w, w.d.via]), { x: x0, y: y0 } = block.d;
   let moved = false;
   return {
     move(e) {
       const [u, v] = toSheet(e);
       if (!moved && Math.hypot(u - x, v - y) * view.scale < 4) return;
       moved = true;
-      for (const [b, bx, by] of blocks) {
-        b.d.x = snap(bx + u - x);
-        b.d.y = snap(by + v - y);
-      }
+      moveBy(u - x, v - y);
       const dx = block.d.x - x0, dy = block.d.y - y0;
       for (const [w, via] of wires) w.d.via = via.map(p => [Math.trunc(p[0] + dx), Math.trunc(p[1] + dy)]);
       diagram.routeBlocks(ids);
@@ -510,11 +542,30 @@ const options = table => Object.entries(table).map(([key, label]) =>
 $("block-domain").innerHTML = options(DOMAINS);
 $("block-shape").innerHTML = options(SHAPES);
 $("block-glyph").innerHTML = '<option value="">None</option>' + options(Object.fromEntries(Object.keys(GLYPHS).map(k => [k, k])));
+$("block-place").innerHTML = options({ "": "Where it is now", ...PLACES });
+$("wire-colour").innerHTML = options({ "": "Automatic", "#000000": "Black", "#D0312D": "Red", "#2F6EBA": "Blue", "#557A2B": "Green",
+  "#D9730D": "Orange", "#7A3E9D": "Purple", "#8C8C8C": "Grey" });
+$("theme").innerHTML = Object.entries(THEMES).map(([key, t]) => `<option value="${key}">${t.label}</option>`).join("");
 $("wire-arrow").innerHTML = options({ forward: "Arrow at the end", back: "Arrow at the start", both: "Both ends", none: "No arrow" });
 
 /** Set text only when it differs, so the cursor stays where the user is typing. */
 function fill(field, text) {
   if (field.value !== text) field.value = text;
+}
+
+const blockName = block => block.d.title.replace(/\s+/g, " ").trim() || block.d.type;
+
+/** Snapping of a text label: the blocks it can follow, the nearest one first. */
+function showSnapping(label) {
+  $("label-snap").hidden = !Diagram.isLabel(label);
+  if ($("label-snap").hidden) return;
+  const { x, y, follow, place } = label.d, distance = b => Math.hypot(b.d.x - x, b.d.y - y);
+  const targets = [...diagram.blocks.values()].filter(b => !Diagram.isLabel(b)).sort((a, b) => distance(a) - distance(b));
+  $("block-follow").innerHTML = '<option value="">Nothing (stays where it is)</option>'
+    + targets.map(b => `<option value="${esc(b.d.id)}">${esc(blockName(b))}</option>`).join("");
+  $("block-follow").value = follow || "";
+  $("block-place").value = place || "";
+  $("block-place").disabled = !follow;
 }
 
 function showSelection() {
@@ -526,6 +577,7 @@ function showSelection() {
     fill($("info-text"), diagram.info.description);
   } else if (page === "many") {
     $("many-count").textContent = `${selection.size} items selected`;
+    $("snap-labels").hidden = !canSnapMany();
   } else if (page === "block") {
     const d = item.d;
     $("block-type").textContent = d.type;
@@ -536,6 +588,7 @@ function showSelection() {
     $("block-shape").value = d.shape;
     $("block-glyph").value = has(GLYPHS, d.glyph) ? d.glyph : "";
     showPorts(d.ports);
+    showSnapping(item);
   } else {
     const [a, b] = item.ends(), name = q => q.block.d.title.replace(/\n/g, " ") + (q.d.name ? ` (${q.d.name})` : "");
     $("wire-ends").textContent = `From: ${name(a)}\nTo: ${name(b)}`;
@@ -544,7 +597,14 @@ function showSelection() {
       .filter(([key]) => wireFits(key, a.d.kind, b.d.kind))));
     $("wire-kind").value = item.d.kind;
     $("wire-arrow").value = item.d.arrow;
+    $("wire-colour").value = item.d.colour || "";
   }
+}
+
+/** Labels and exactly one block that is not a label. */
+function canSnapMany() {
+  const labels = selectedBlocks().filter(Diagram.isLabel).length;
+  return labels > 0 && selectedBlocks().length === labels + 1;
 }
 
 function showPorts(ports) {
@@ -572,12 +632,13 @@ function blockChanged() {
   const dropped = diagram.fixWires(block);
   if (dropped) say(`${dropped} connection(s) removed because the port was removed or changed type`);
   render();
+  showSnapping(block);
   commit();
 }
 
 for (const id of ["info-title", "info-text"]) {
   $(id).addEventListener("input", () => {
-    diagram.info = { title: $("info-title").value, description: $("info-text").value };
+    diagram.info = { ...diagram.info, title: $("info-title").value, description: $("info-text").value };
     commitSoon();
   });
 }
@@ -599,6 +660,22 @@ for (const id of ["block-show", "block-domain", "block-shape", "block-glyph"]) {
     blockChanged();
   });
 }
+$("block-follow").addEventListener("change", () => {
+  const d = single().d;
+  delete d.place;
+  if ($("block-follow").value) d.follow = $("block-follow").value;
+  else delete d.follow;
+  finishChange();
+});
+$("block-place").addEventListener("change", () => {
+  single().d.place = $("block-place").value;                   // "" is removed again when the labels are placed
+  finishChange();
+});
+$("snap-labels").addEventListener("click", snapLabels);
+$("theme").addEventListener("change", () => {
+  setTheme($("theme").value);
+  sheet.focus();
+});
 $("ports").addEventListener("change", event => {
   const row = event.target.closest("tr").dataset.row;
   single().d.ports[row][event.target.dataset.key] = event.target.value.trim();
@@ -632,6 +709,12 @@ for (const id of ["wire-kind", "wire-arrow"]) {
     commit();
   });
 }
+$("wire-colour").addEventListener("change", () => {
+  if ($("wire-colour").value) single().d.colour = $("wire-colour").value;
+  else delete single().d.colour;
+  render();
+  commit();
+});
 function resetRoute() {
   single().d.via = [];
   finishChange();
@@ -780,11 +863,37 @@ async function exportPng() {
   }
 }
 
+/** SVG for Illustrator and other drawing programs. Those only use fonts that are installed, also when the file brings its
+ *  own, so the user chooses: text to edit (in Arial, which every Windows and Mac has) or text as shapes. */
+async function exportSvgFile() {
+  const p = picture();
+  if (!p) return;
+  const mode = await ask("Export SVG\n\nEditable text: you can retype it in Illustrator. Uses Arial, which is on every Windows and Mac computer.\n\n"
+    + "Text as shapes: looks the same everywhere and needs no font, but the words can no longer be retyped.\n\n"
+    + "The browser may ask to see the fonts on this computer: allow it, so that the font can go into the file.",
+  { text: "Editable text", shapes: "Text as shapes", cancel: "Cancel" });
+  if (mode !== "text" && mode !== "shapes") return;
+  let fonts = null, problem = "";
+  try {
+    fonts = await Portable.loadFonts();
+  } catch (error) {
+    problem = error.message;
+  }
+  if (mode === "shapes" && !fonts) {
+    await ask(`Could not turn the text into shapes\n\n${problem}\n\nExport it as editable text instead.`, { ok: "OK" });
+    return;
+  }
+  const { svg, left } = Portable.convert(p.svg, { fonts, shapes: mode === "shapes" });
+  download(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n', svg], { type: "image/svg+xml" }), p.name + ".svg");
+  say(`Exported ${p.name}.svg` + (left ? `. Arial has no shape for some characters, so ${left} line(s) stayed text.`
+    : problem ? `. The font was not put into the file: ${problem}` : ""));
+}
+
 /** The browser's own print window makes the PDF, on one page cut to the size of the diagram. */
 function printPage(p) {
   return `<!DOCTYPE html><title>${esc(p.name)}</title><style>@page{size:${p.width}px ${p.height}px;margin:0}`
     + "html,body{margin:0;height:100%;overflow:hidden;print-color-adjust:exact;-webkit-print-color-adjust:exact}"
-    + `svg{display:block}</style>${p.svg}`;
+    + `svg{display:block}</style>${Portable.convert(p.svg).svg}`;
 }
 
 function exportPdf() {
@@ -810,7 +919,7 @@ function exportPdf() {
 
 const COMMANDS = {
   async new() { if (await mayDiscard()) reset(EMPTY); },
-  open, save, saveAs, exportPdf, exportPng, fit,
+  open, save, saveAs, exportPdf, exportPng, exportSvg: exportSvgFile, fit, snapLabels, releaseLabels,
   undo() { commit(); step(undoStack, redoStack); },
   redo() { commit(); step(redoStack, undoStack); },            // a pending change ends the redo history
   rotate() { eachBlock(b => b.turn()); },
@@ -909,6 +1018,9 @@ sheet.addEventListener("contextmenu", event => {
   const entries = !item ? { paste: "Paste", selectAll: "Select all", fit: "Fit diagram" } : {
     ...(single() && { editNote: "Edit note" }),
     ...(item instanceof Wire && item.d.via.length && single() && { resetRoute: "Reset route" }),
+    ...(canSnapMany() && { snapLabels: "Snap label to block" }),
+    ...(single() && item instanceof Block && Diagram.isLabel(item) && (item.d.follow ? { releaseLabels: "Unsnap label" }
+      : { snapLabels: "Snap to nearest block" })),
     ...(item instanceof Block && { rotate: "Rotate", flip: "Flip left / right", duplicate: "Duplicate", copy: "Copy" }),
     remove: "Delete",
   };

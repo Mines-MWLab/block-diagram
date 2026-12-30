@@ -35,6 +35,8 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #sheet .corner { cursor: nwse-resize; }
 #sheet .port { cursor: crosshair; }
 #sheet .port:hover .dot { transform: scale(1.9); }
+#sheet .port.quiet .dot { opacity: 0; }
+#sheet .port.quiet:hover .dot { opacity: 1; }
 #sheet.pan { cursor: grab; }
 #hint { position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; font-size: 15px; color: var(--soft); pointer-events: none; }
 
@@ -47,6 +49,7 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #page-diagram label.tall textarea { min-height: 240px; }
 #properties label.row { flex-direction: row; align-items: center; gap: 8px; }
 #properties label.row select { flex: 1; margin-left: auto; max-width: 220px; }
+#label-snap { display: flex; flex-direction: column; gap: 10px; }
 #properties p { margin: 0; white-space: pre-line; }
 #ports { border-collapse: collapse; width: 100%; table-layout: fixed; }
 #ports th { text-align: left; font-weight: 400; color: var(--soft); }

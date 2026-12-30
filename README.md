@@ -22,12 +22,28 @@ There are two versions, and both read and write the same `.bdg` files:
 | Change title, shape, symbol, ports | Select the block, use the panel on the right. Works for every block. |
 | Resize a block | Select it, drag the orange corner. |
 | Reroute a connection | Drag it to add a bend point. Double-click a bend point to remove it. |
+| Snap a text label to a block | Web version: select the label and choose the block under *Snap to*, or right-click it. It then moves with the block. *Position* keeps it above, below or beside the block. |
+| Change the look | Web version: choose the theme at the top (see below). |
 | Title and description of the diagram | Click an empty spot, use the panel on the right. |
 | Zoom, move around | Mouse wheel, drag with the middle button (web: or hold Space and drag). `Ctrl+0` fits everything. |
 
 Keys: `R` rotate, `F` flip, `Del` delete, arrows nudge, `Ctrl+C/X/V` copy, cut, paste, `Ctrl+D` duplicate, `Ctrl+Z/Y` undo,
 redo, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+E` export PDF. The web version makes the PDF through the print window of
 the browser: choose "Save as PDF" there.
+
+## Themes and export (web version)
+
+The theme is saved with the diagram. *Standard* has coloured blocks. *Line drawing* is for figures: white boxes with thin black
+outlines, Arial, red optical paths without arrowheads, black electrical ones with arrowheads. Amplifiers, mixers, circulators,
+sources, photodetectors and fiber loops are drawn as bare symbols with the title next to them. Exports have no legend and no file
+name. The colour of a single connection can be changed in its panel, in both themes. The desktop version opens these files with
+its own look, keeps the theme, and does not move snapped labels.
+
+- **SVG** is for Illustrator. *Editable text* can be retyped and uses Arial. *Text as shapes* needs no font, but cannot be retyped.
+  Illustrator only uses installed fonts, even if the file brings its own, so choose shapes if Arial is missing there. The font also
+  goes into the file, for browsers and other programs that read it. This and the shapes need Chrome or Edge, which ask for
+  permission to see the fonts of the computer.
+- **PDF** also uses Arial, which the browser embeds.
 
 ## Optical and RF
 

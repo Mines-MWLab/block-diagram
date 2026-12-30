@@ -5,13 +5,29 @@
 const FORMAT = "piclab-block-diagram", VERSION = 1, GRID = 10;
 const SIDE_VEC = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
 const PORT_COLOUR = { opt: "#C0392B", rf: "#1F5FA8", dc: "#557A2B", any: "#555555" };
-const SELECT = "#E08A00", INK = "#1E1E1E";
+const SELECT = "#E08A00", INK = "#1E1E1E", INK_LINE = "#000000";
 const FONT_FAMILY = "'Segoe UI', 'Open Sans', 'Helvetica Neue', Arial, sans-serif";
-// Size, bold, height of a line and of its part above the baseline, as the desktop program measures Segoe UI.
-const FONTS = {
-  title: [12, true, 15, 12], note: [11, false, 13, 11], port: [9, false, 12, 10], label: [10, false, 12, 10],
-  text: [13, true, 17, 14], head: [20, true, 28, 23], desc: [12, false, 15, 12],
+/** Looks of a diagram. The chosen one is stored in the file as "theme"; files without it use the standard one.
+ *  fonts: size, bold, height of a line and of its part above the baseline (standard: as the desktop program measures Segoe UI). */
+const THEMES = {
+  standard: {
+    label: "Standard", family: FONT_FAMILY, port: PORT_COLOUR,
+    fonts: {
+      title: [12, true, 15, 12], note: [11, false, 13, 11], port: [9, false, 12, 10], label: [10, false, 12, 10],
+      text: [13, true, 17, 14], head: [20, true, 28, 23], desc: [12, false, 15, 12],
+    },
+  },
+  line: {
+    label: "Line drawing", family: "Arial, Helvetica, 'Liberation Sans', sans-serif",
+    port: { opt: "#D0312D", rf: "#000000", dc: "#000000", any: "#000000" },
+    fonts: {
+      title: [15, false, 18, 14], note: [12, false, 14, 11], port: [9, false, 12, 10], label: [12, false, 14, 11],
+      text: [15, false, 18, 14], head: [20, true, 24, 19], desc: [12, false, 15, 12],
+    },
+  },
 };
+let theme = THEMES.standard;                                   // of the diagram that is open
+const lineTheme = () => theme === THEMES.line;
 
 // ---------------------------------------------------------------- helpers
 
@@ -26,14 +42,14 @@ const unite = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[
 const grow = (b, m) => [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
 const inBox = (b, x, y) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
 
-const lineHeight = key => FONTS[key][2];
+const lineHeight = key => theme.fonts[key][2];
 const textWidth = (() => {
   const canvas = document.createElement("canvas").getContext("2d"), known = new Map();
   return (text, key) => {
-    const id = key + "|" + text;
+    const id = theme.label + "|" + key + "|" + text, [size, bold] = theme.fonts[key];
     if (!known.has(id)) {
       if (known.size > 5000) known.clear();
-      canvas.font = `${FONTS[key][1] ? "bold " : ""}${FONTS[key][0]}px ${FONT_FAMILY}`;
+      canvas.font = `${bold ? "bold " : ""}${size}px ${theme.family}`;
       known.set(id, canvas.measureText(text).width);
     }
     return known.get(id);
@@ -68,7 +84,7 @@ function wrap(text, key, width) {
 
 /** Returns the SVG of the lines. align: start | middle | end inside x .. x + w. */
 function drawLines(lines, key, x, y, w, align, fill) {
-  const [size, bold, height, ascent] = FONTS[key], at = { start: x, middle: x + w / 2, end: x + w }[align];
+  const [size, bold, height, ascent] = theme.fonts[key], at = { start: x, middle: x + w / 2, end: x + w }[align];
   return lines.map((line, n) => line && `<text x="${n2(at)}" y="${n2(y + n * height + ascent)}" `
     + `font-size="${size}"${bold ? ' font-weight="700"' : ""} text-anchor="${align}" fill="${fill}">${esc(line)}</text>`)
     .join("");
@@ -123,7 +139,31 @@ const TEXT_BOX = {
   hexagon: [-.4, -.4, .4, .4], parallelogram: [-.37, -.5, .37, .5], cylinder: [-.5, -.3, .5, .42],
 };
 
+// ---------------------------------------------------------------- line drawing theme
+
+// In this theme some components are drawn as the bare symbol, with the title next to it. The others are plain boxes: with
+// a symbol inside the title goes next to the box, without one it goes inside. These symbols only repeat the title:
+const NO_SYMBOL = new Set(["pid", "phase", "box"]);
+const CIRCLES = new Set(["circulator", "mixer", "sine", "sum"]), LOOPS = new Set(["polctrl", "spool"]);
+const RAYS = [...Array(8).keys()].map(n => [Math.cos(n * Math.PI / 8), Math.sin(n * Math.PI / 8)])
+  .map(([x, y]) => `<polyline points="${n2(-9 - 7 * x)},${n2(-7 * y)} ${n2(-9 + 7 * x)},${n2(7 * y)}"/>`).join("");
+const PEAK = [...Array(33).keys()].map(n => n - 16).map(x => x + "," + n2(9 - 18 / (1 + (x / 2.2) ** 2))).join(" ");
+const LINE_GLYPHS = { laser: RAYS + '<polyline points="-9,0 17,0"/>', cavity: `<polyline points="${PEAK}"/>` };
+const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/>';     // a box inside the box
+
+/** How the line drawing theme shows a block: "symbol", "boxed" (symbol in a box) or "" (box with the title inside). */
+function lineLook(d) {
+  if (!has(GLYPHS, d.glyph) || NO_SYMBOL.has(d.glyph)) return "";
+  const plain = d.shape === "rect" || d.shape === "rounded", bare = CIRCLES.has(d.glyph) || LOOPS.has(d.glyph)
+    || d.glyph === "amp" || d.glyph === "pd";
+  return plain && bare && !(d.glyph === "sine" && channels(d) > 1) ? "symbol" : "boxed";
+}
+const channels = d => d.ports.filter(q => q.dir === "out").length;
+
 // ---------------------------------------------------------------- blocks
+
+// Where a text label can sit next to the block it is snapped to; without a place it keeps its own distance.
+const PLACES = { T: "Above", B: "Below", L: "Left", R: "Right" };
 
 /** One block. `d` is the object that goes into the file; d.x, d.y is the block's centre. */
 class Block {
@@ -143,9 +183,14 @@ class Block {
     const d = this.d, sides = {};
     for (const s in SIDES) sides[s] = d.ports.filter(q => q.side === s);
     this.w = Math.max(Math.trunc(d.w), 40, 20 * Math.max(sides.T.length, sides.B.length));
+    this.look = lineTheme() && d.shape !== "frame" && d.shape !== "text" ? lineLook(d) : "";
+    this.caption = null;
     const note = d.show_note ? d.note.trim() : "", titleKey = d.shape === "text" ? "text" : "title";
     const labelRoom = s => Math.max(0, ...sides[s].filter(q => q.name).map(q => textWidth(q.name, "port") + 5));
-    if (d.shape === "frame") {
+    if (this.look) {
+      this.sizeLine(sides, labelRoom);
+      this.placeCaption(sides, note);
+    } else if (d.shape === "frame") {
       this.h = Math.max(Math.trunc(d.h), 40);
       this.titleLines = wrap(d.title, "title", this.w - 16);
       this.noteLines = note ? wrap(note, "note", this.w - 16) : [];
@@ -154,7 +199,7 @@ class Block {
       const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5];
       const [p, q] = [this.turned([box[0], box[1]]), this.turned([box[2], box[3]])];
       const unit = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])];
-      this.hasGlyph = has(GLYPHS, d.glyph) && d.shape !== "text";
+      this.hasGlyph = has(GLYPHS, d.glyph) && d.shape !== "text" && !lineTheme();
       const sideRoom = Math.max(labelRoom("L"), labelRoom("R")), pad = d.shape === "text" ? 0 : 6;
       this.topRoom = sides.T.some(e => e.name) ? 10 : 0;
       this.bottomRoom = sides.B.some(e => e.name) ? 10 : 0;
@@ -179,6 +224,79 @@ class Block {
           y: vy * this.h / 2 + Math.abs(vx) * offset });
       });
     }
+  }
+
+  /** Size of a block of the line drawing theme that has its title outside. */
+  sizeLine(sides, labelRoom) {
+    const d = this.d, count = Math.max(...Object.values(sides).map(list => list.length));
+    this.titleLines = [];
+    this.noteLines = [];
+    this.hasGlyph = true;
+    this.topRoom = sides.T.some(e => e.name) ? 10 : 0;
+    this.bottomRoom = sides.B.some(e => e.name) ? 10 : 0;
+    if (this.look === "symbol") {
+      const s = Math.max(40, ceil20(Math.trunc(d.h)), 20 * count), long = d.glyph === "pd" ? ceil20(s * .6) : ceil20(s * 1.3);
+      [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : d.angle % 180 ? [s, long] : [long, s];
+    } else {
+      this.w = Math.max(this.w, ceil20(46 + 2 * Math.max(labelRoom("L"), labelRoom("R"))));
+      this.h = ceil20(Math.max(Math.trunc(d.h), 40, 20 * Math.max(sides.L.length, sides.R.length)));
+    }
+    this.textH = 0;
+    this.textBox = [-this.w / 2, -this.h / 2, this.w, this.h];
+  }
+
+  /** Title and note next to the block, on a side without ports. */
+  placeCaption(sides, note) {
+    const title = this.d.title.trim(), { w, h } = this;
+    if (!title && !note) return;
+    const width = Math.max(w + 20, 130), lines = title ? wrap(title, "title", width) : [], notes = note ? wrap(note, "note", width) : [];
+    const cw = Math.max(...lines.map(s => textWidth(s, "title")), ...notes.map(s => textWidth(s, "note")));
+    const ch = lines.length * lineHeight("title") + notes.length * lineHeight("note");
+    const side = ["T", "B", "R", "L"].find(s => !sides[s].length) || "corner";
+    const [x, y, align] = { T: [-cw / 2, -h / 2 - ch - 5, "middle"], B: [-cw / 2, h / 2 + 5, "middle"], R: [w / 2 + 7, -ch / 2, "start"],
+      L: [-w / 2 - 7 - cw, -ch / 2, "end"], corner: [w / 2 + 4, -h / 2 - ch, "start"] }[side];
+    this.caption = { lines, notes, x, y, w: cw, h: ch, align };
+  }
+
+  /** The box and the title next to it. */
+  extent() {
+    const c = this.caption, { x, y } = this.d;
+    return c ? unite(this.box(), [x + c.x, y + c.y, x + c.x + c.w, y + c.y + c.h]) : this.box();
+  }
+
+  /** Outline and symbol in the line drawing theme. */
+  lineSymbol() {
+    const { w, h } = this, d = this.d, name = d.glyph, pen = `stroke="${INK_LINE}" stroke-width="1.5"`;
+    const optical = d.ports.some(q => q.kind === "opt") ? theme.port.opt : INK_LINE;
+    const turn = DIRECTIONAL.has(name) ? ` scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})` : "";
+    if (this.look === "symbol") {
+      if (name === "amp") {
+        const points = CORNERS.triangle.map(c => this.turned(c)).map(([x, y]) => n2(x * w) + "," + n2(y * h)).join(" ");
+        return `<polygon points="${points}" fill="white" ${pen} stroke-linejoin="round"/>`;
+      }
+      if (name === "pd") {                                     // flat side towards the light
+        const r = Math.max(w, h) * .43;
+        return `<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})"><path d="M${n2(-r / 2)} ${n2(-r)}A${n2(r)} ${n2(r)} 0 0 1 `
+          + `${n2(-r / 2)} ${n2(r)}Z" fill="${INK_LINE}"/></g>`;
+      }
+      if (LOOPS.has(name)) {                                   // fiber loops standing on the line
+        const s = Math.min(w, h), r = s * .22, [along, up] = w >= h ? [[1, 0], [0, -1]] : [[0, 1], [1, 0]];
+        const loop = n => `<circle cx="${n2(n * r * 1.7 * along[0] + r * up[0])}" cy="${n2(n * r * 1.7 * along[1] + r * up[1])}" r="${n2(r)}"/>`;
+        return `<g fill="none" stroke="${optical}" stroke-width="1.5"><line x1="${n2(-w / 2 * along[0])}" y1="${n2(-h / 2 * along[1])}" `
+          + `x2="${n2(w / 2 * along[0])}" y2="${n2(h / 2 * along[1])}"/>${loop(-1)}${loop(0)}${loop(1)}</g>`;
+      }
+      const scale = w / 22;
+      return `<circle r="${w / 2}" fill="white"/><g transform="scale(${n2(scale)})">${glyphSvg(name, INK_LINE, n2(1.5 / scale))}</g>`;
+    }
+    const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5], many = name === "sine" ? Math.min(channels(d), 3) : 1;
+    const scale = Math.min(1.8, (w * (box[2] - box[0]) - 12) / (many * 34), (h * (box[3] - box[1]) - 12 - this.topRoom - this.bottomRoom) / 24);
+    const art = (LINE_GLYPHS[name] || GLYPHS[name]).replace(INNER_FRAME, ""), colour = name === "laser" ? optical : INK_LINE;
+    let out = this.outline(`fill="white" ${pen}`);
+    for (let n = 0; n < many; n++) {
+      out += `<g transform="translate(${n2((n - (many - 1) / 2) * 30 * scale)} ${n2((this.topRoom - this.bottomRoom) / 2)}) scale(${n2(scale)})${turn}">`
+        + `${glyphSvg(art, colour, n2(1.5 / scale))}</g>`;
+    }
+    return out;
   }
 
   box() {
@@ -207,54 +325,63 @@ class Block {
       const points = CORNERS[shape].map(c => this.turned(c)).map(([x, y]) => n2(x * w) + "," + n2(y * h)).join(" ");
       return `<polygon points="${points}" ${attributes}/>`;
     }
-    const r = { rounded: 12, frame: 8 }[shape] || 0;
+    const r = lineTheme() ? 0 : { rounded: 12, frame: 8 }[shape] || 0;
     return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${r}" ${attributes}/>`;
   }
 
   /** SVG of the block. used(port): is it connected; selected: draw the frame with the resize corner. */
   svg({ used, exporting = false, selected = false }) {
-    const d = this.d, { w, h } = this, [, fill, edge] = DOMAINS[d.domain];
+    const d = this.d, { w, h } = this, line = lineTheme(), [, fill, edge] = line ? ["", "white", INK_LINE] : DOMAINS[d.domain];
+    const ink = line ? INK_LINE : INK, portColour = theme.port;
     const left = -w / 2, top = -h / 2, out = [];
     const ports = [...this.ports.values()].filter(q => !exporting || used(q));
     const id = `data-block="${esc(d.id)}"`;
     if (d.shape === "frame") {                                 // grab a frame by its border or title, not its inside
-      out.push(this.outline(`fill="${fill}" fill-opacity=".27" stroke="${edge}" stroke-width="1.4" `
-        + 'stroke-dasharray="5.6 2.8" pointer-events="none"'));
+      out.push(this.outline((line ? 'fill="none" stroke="#8C8C8C" stroke-width="1.4" stroke-dasharray="10 7"'
+        : `fill="${fill}" fill-opacity=".27" stroke="${edge}" stroke-width="1.4" stroke-dasharray="5.6 2.8"`)
+        + (exporting ? "" : ' pointer-events="none"')));
       if (!exporting) {
         out.push(this.outline('fill="none" stroke="transparent" stroke-width="10" pointer-events="stroke"'),
           `<rect x="${left}" y="${top}" width="${w}" height="${lineHeight("title") + 8}" fill="transparent"/>`);
       }
       out.push(drawLines(this.titleLines, "title", left + 8, top + 5, w - 16, "start", edge),
         drawLines(this.noteLines, "note", left + 8, top + 5 + this.titleLines.length * lineHeight("title"), w - 16,
-          "start", INK));
+          "start", ink));
     } else if (d.shape === "text") {
       if (!exporting) out.push(`<rect x="${left}" y="${top}" width="${w}" height="${h}" fill="transparent"/>`);
-      const y = -this.textH / 2;
-      out.push(drawLines(this.titleLines, "text", left, y, w, "middle", d.domain === "generic" ? INK : edge),
-        drawLines(this.noteLines, "note", left, y + this.titleLines.length * lineHeight("text"), w, "middle", INK));
+      const y = -this.textH / 2, align = { L: "end", R: "start" }[d.place] || "middle";
+      out.push(drawLines(this.titleLines, "text", left, y, w, align, d.domain === "generic" ? ink : edge),
+        drawLines(this.noteLines, "note", left, y + this.titleLines.length * lineHeight("text"), w, align, ink));
     } else {
       // Leads: on round or pointed shapes the port sits off the outline, so draw a short line towards it.
       for (const q of ports) {
         const [x, y] = "LR".includes(q.d.side) ? [0, q.y] : [q.x, 0];
-        out.push(`<line x1="${q.x}" y1="${q.y}" x2="${x}" y2="${y}" stroke="${PORT_COLOUR[q.d.kind]}" stroke-width="1.6"/>`);
+        out.push(`<line x1="${q.x}" y1="${q.y}" x2="${x}" y2="${y}" stroke="${portColour[q.d.kind]}" stroke-width="${line ? 1.5 : 1.6}"/>`);
       }
-      out.push(this.outline(`fill="${d.domain === "eo" ? "url(#half)" : fill}" stroke="${edge}" stroke-width="1.6"`));
+      if (this.look) out.push(this.lineSymbol());
+      else out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`));
+      if (this.caption) {
+        const c = this.caption;
+        if (!exporting) out.push(`<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent"/>`);
+        out.push(drawLines(c.lines, "title", c.x, c.y, c.w, c.align, ink),
+          drawLines(c.notes, "note", c.x, c.y + c.lines.length * lineHeight("title"), c.w, c.align, ink));
+      }
       const [tx, ty, tw, th] = this.textBox;
       let y = ty + this.topRoom + (th - this.topRoom - this.bottomRoom - this.textH) / 2;
-      if (this.hasGlyph) {
+      if (this.hasGlyph && !this.look) {
         const turn = DIRECTIONAL.has(d.glyph) ? ` scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})` : "";
         out.push(`<g transform="translate(${n2(tx + tw / 2)} ${n2(y + GLYPH_H / 2)})${turn}">${glyphSvg(d.glyph, edge)}</g>`);
         y += GLYPH_H + 4;
       }
-      out.push(drawLines(this.titleLines, "title", tx, y, tw, "middle", INK),
-        drawLines(this.noteLines, "note", tx, y + this.titleLines.length * lineHeight("title"), tw, "middle", "#3C3C3C"));
+      out.push(drawLines(this.titleLines, "title", tx, y, tw, "middle", ink),
+        drawLines(this.noteLines, "note", tx, y + this.titleLines.length * lineHeight("title"), tw, "middle", line ? ink : "#3C3C3C"));
       const lift = d.shape === "rect" || d.shape === "rounded" ? 0 : 7;            // keep clear of the lead line
-      for (const q of ports.filter(e => e.d.name)) {
+      for (const q of this.look === "symbol" ? [] : ports.filter(e => e.d.name)) {
         const [x, y0, align] = {
           L: [q.x + 5, q.y - 6 - lift, "start"], R: [q.x - 5, q.y - 6 - lift, "end"],
           T: [q.x, q.y + 3, "middle"], B: [q.x, q.y - 15, "middle"],
         }[q.d.side];
-        out.push(drawLines([q.d.name], "port", x, y0, 0, align, darker(PORT_COLOUR[q.d.kind], 115)));
+        out.push(drawLines([q.d.name], "port", x, y0, 0, align, line ? ink : darker(portColour[q.d.kind], 115)));
       }
     }
     if (selected) {
@@ -262,23 +389,24 @@ class Block {
         + 'stroke-width="1.6" stroke-dasharray="6.4 3.2" pointer-events="none"/>',
       `<rect class="corner" data-corner="1" x="${w / 2 - 6}" y="${h / 2 - 6}" width="10" height="10" fill="${SELECT}"/>`);
     }
-    for (const q of ports) {
+    for (const q of line && exporting ? [] : ports) {
       const colour = PORT_COLOUR[q.d.kind], inside = used(q) ? colour : "white";
       const dot = q.d.kind === "opt" ? '<circle class="dot" r="3.2"' : '<rect class="dot" x="-3.2" y="-3.2" width="6.4" height="6.4"';
       const tip = `${q.d.name ? q.d.name + ": " : ""}${PORT_KINDS[q.d.kind]}, ${DIRECTIONS[q.d.dir].toLowerCase()}`;
-      out.push(`<g transform="translate(${q.x} ${q.y})"${exporting ? "" : ` class="port" data-port="${esc(q.d.id)}"`}>`,
+      out.push(`<g transform="translate(${q.x} ${q.y})"${exporting ? "" : ` class="port${line && used(q) ? " quiet" : ""}" data-port="${esc(q.d.id)}"`}>`,
         exporting ? "" : `<title>${esc(tip)}\nDrag to another port to connect</title><circle r="8" fill="transparent"/>`,
         `${dot} fill="${inside}" stroke="${colour}" stroke-width="1.4"/></g>`);
     }
     const tip = d.type + (d.note.trim() && !d.show_note ? "\n" + d.note.trim() : "");
-    return `<g transform="translate(${d.x} ${d.y})" ${exporting ? "" : `class="block" ${id}`}>`
+    return `<g transform="translate(${d.x} ${d.y})" ${exporting ? `data-name="${esc(d.title || d.type)}"` : `class="block" ${id}`}>`
       + (exporting ? "" : `<title>${esc(tip)}</title>`) + out.join("") + "</g>";
   }
 }
 
-function glyphSvg(name, colour) {
-  return `<g fill="none" stroke="${colour}" color="${colour}" stroke-width="1.5" stroke-linejoin="round" `
-    + `stroke-linecap="round">${GLYPHS[name]}</g>`;
+/** name: one of GLYPHS, or the drawing itself. */
+function glyphSvg(name, colour, width = 1.5) {
+  return `<g fill="none" stroke="${colour}" color="${colour}" stroke-width="${width}" stroke-linejoin="round" `
+    + `stroke-linecap="round">${GLYPHS[name] || name}</g>`;
 }
 
 // ---------------------------------------------------------------- connections
@@ -308,6 +436,12 @@ class Wire {
     }
     this.points = Routing.simplify(this.legs.flat());
     this.placeLabel();
+  }
+
+  /** The user's own colour, else the one of the connection type. */
+  colour() {
+    const kind = this.d.kind;
+    return this.d.colour || (lineTheme() ? (kind === "fiber" || kind === "beam" ? theme.port.opt : INK_LINE) : WIRE_KINDS[kind][1]);
   }
 
   segments() {
@@ -348,31 +482,46 @@ class Wire {
   }
 
   svg({ exporting = false, selected = false }) {
-    const [, plain, style] = WIRE_KINDS[this.d.kind], colour = selected ? SELECT : plain, width = selected ? 2.4 : 1.8;
-    const line = this.points.map(p => n2(p[0]) + "," + n2(p[1])).join(" "), out = [];
+    const [, , style] = WIRE_KINDS[this.d.kind], colour = selected ? SELECT : this.colour(), thin = lineTheme();
+    const optical = this.d.kind === "fiber" || this.d.kind === "beam", arrow = thin && optical ? "none" : this.d.arrow;
+    const width = selected ? 2.4 : thin ? 1.5 : 1.8, p = this.points, ends = p.map(q => [...q]), out = [];
+    if (thin) {                                                // end the line inside the arrowhead, not at its tip
+      const shorten = (tip, before, end) => {
+        const [dx, dy] = Routing.direction(before, tip);
+        end[0] -= 6 * dx;
+        end[1] -= 6 * dy;
+      };
+      if (arrow === "forward" || arrow === "both") shorten(p[p.length - 1], p[p.length - 2], ends[ends.length - 1]);
+      if (arrow === "back" || arrow === "both") shorten(p[0], p[1], ends[0]);
+    }
+    const line = ends.map(q => n2(q[0]) + "," + n2(q[1])).join(" ");
     if (!exporting) out.push(`<polyline points="${line}" fill="none" stroke="transparent" stroke-width="10"/>`);
     out.push(`<polyline points="${line}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linejoin="round"`
       + `${style === "dash" ? ` stroke-dasharray="${4 * width} ${3 * width}"` : ""}/>`);
     const head = (start, tip) => {
       const [dx, dy] = Routing.direction(start, tip);
+      const at = (back, side) => `${n2(tip[0] - back * dx - side * dy)},${n2(tip[1] - back * dy + side * dx)}`;
+      if (thin) {
+        out.push(`<polygon points="${at(0, 0)} ${at(11, 4.2)} ${at(8, 0)} ${at(11, -4.2)}" fill="${colour}"/>`);
+        return;
+      }
       const x = tip[0] - 4 * dx, y = tip[1] - 4 * dy;          // stop at the port marker
       out.push(`<polygon points="${n2(x)},${n2(y)} ${n2(x - 9 * dx - 4 * dy)},${n2(y - 9 * dy + 4 * dx)} `
         + `${n2(x - 9 * dx + 4 * dy)},${n2(y - 9 * dy - 4 * dx)}" fill="${colour}"/>`);
     };
-    const p = this.points, arrow = this.d.arrow;
     if (arrow === "forward" || arrow === "both") head(p[p.length - 2], p[p.length - 1]);
     if (arrow === "back" || arrow === "both") head(p[1], p[0]);
     if (this.labelBox) {
       const [l, t, r, b] = this.labelBox;
       out.push(`<rect x="${n2(l)}" y="${n2(t)}" width="${n2(r - l)}" height="${n2(b - t)}" fill="white" fill-opacity=".84"/>`,
-        drawLines(this.labelLines, "label", l, t, r - l, "middle", darker(colour, 120)));
+        drawLines(this.labelLines, "label", l, t, r - l, "middle", thin && !selected ? INK_LINE : darker(colour, 120)));
     }
     if (selected) {
       for (const [x, y] of this.d.via) {
         out.push(`<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="white" stroke="${colour}" stroke-width="1.4"/>`);
       }
     }
-    return `<g${exporting ? "" : ` class="wire" data-wire="${esc(this.d.id)}"`}>${out.join("")}</g>`;
+    return `<g${exporting ? ` data-name="${esc(this.ends().map(q => q.block.d.title || q.block.d.type).join(" to "))}"` : ` class="wire" data-wire="${esc(this.d.id)}"`}>${out.join("")}</g>`;
   }
 }
 
@@ -380,7 +529,8 @@ class Wire {
 
 class Diagram {
   constructor(content) {
-    this.info = { title: content.title, description: content.description };
+    this.info = { title: content.title, description: content.description, ...(content.theme && { theme: content.theme }) };
+    theme = THEMES[content.theme] || THEMES.standard;
     this.blocks = new Map(content.blocks.map(d => [d.id, new Block(d)]));
     this.wires = new Map(content.wires.map(d => [d.id, new Wire(d, this)]));
     this.routeAll();
@@ -394,7 +544,61 @@ class Diagram {
     return [...this.blocks.values()].filter(b => b.d.shape !== "frame");
   }
 
+  /** Is this a text label that may be snapped to a block? */
+  static isLabel(block) {
+    return block.d.shape === "text";
+  }
+
+  /** Put the snapped labels that have a side next to their block, and release those whose block is gone. */
+  placeLabels() {
+    const room = new Map();
+    for (const label of this.blocks.values()) {
+      const d = label.d, target = this.blocks.get(d.follow);
+      if (d.follow !== undefined && (!target || Diagram.isLabel(target) || !Diagram.isLabel(label))) delete d.follow;
+      if (d.follow === undefined || !has(PLACES, d.place)) {
+        delete d.place;
+        continue;
+      }
+      const key = d.follow + "\n" + d.place, taken = room.get(key) || 0, [l, t, r, b] = target.extent();
+      const level = target.d.y + taken;
+      [d.x, d.y] = { T: [target.d.x, t - 4 - taken - label.h / 2], B: [target.d.x, b + 4 + taken + label.h / 2],
+        L: [l - 8 - label.w / 2, level], R: [r + 8 + label.w / 2, level] }[d.place].map(Math.round);
+      room.set(key, taken + label.h);                          // several labels on one side are stacked
+    }
+  }
+
+  /** Splits blocks that are about to move: labels whose block moves too are carried by it, selected or not. */
+  moving(blocks) {
+    const ids = new Set(blocks.filter(b => !Diagram.isLabel(b)).map(b => b.d.id));
+    const carried = [...this.blocks.values()].filter(b => ids.has(b.d.follow));
+    return { movers: blocks.filter(b => !carried.includes(b)), carried };
+  }
+
+  /** Move the blocks (and what is snapped to them) from where they were when this was called. Returns move(dx, dy). */
+  mover(blocks) {
+    const at = b => [b, b.d.x, b.d.y], { movers, carried } = this.moving(blocks);
+    const own = movers.map(at), labels = carried.map(b => [...at(b), ...at(this.blocks.get(b.d.follow))]);
+    return (dx, dy) => {
+      for (const [b, x, y] of own) {
+        delete b.d.place;                                      // a label moved by hand stays snapped at its new distance
+        b.d.x = snap(x + dx);
+        b.d.y = snap(y + dy);
+      }
+      for (const [b, x, y, target, tx, ty] of labels) {
+        b.d.x = x + target.d.x - tx;
+        b.d.y = y + target.d.y - ty;
+      }
+    };
+  }
+
+  /** The block closest to a label, or null. */
+  nearest(label) {
+    const { x, y } = label.d, gap = ([l, t, r, b]) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - y, 0, y - b));
+    return this.obstacles().filter(b => !Diagram.isLabel(b)).sort((a, b) => gap(a.box()) - gap(b.box()))[0] || null;
+  }
+
   routeAll() {
+    this.placeLabels();
     const ends = w => [w.d.a.join("\n"), w.d.b.join("\n")];
     this.used = new Set([...this.wires.values()].flatMap(ends));
     const obstacles = this.obstacles(), done = [];
@@ -408,6 +612,7 @@ class Diagram {
 
   /** Quick update while the mouse is moving: only the wires of these blocks. */
   routeBlocks(ids) {
+    this.placeLabels();
     const obstacles = this.obstacles();
     for (const w of this.wires.values()) if (ids.has(w.d.a[0]) || ids.has(w.d.b[0])) w.reroute(obstacles);
   }
@@ -463,14 +668,17 @@ class Diagram {
 
   /** Box around everything, or null for an empty sheet. */
   bounds() {
-    const boxes = [...this.blocks.values()].map(b => grow(b.box(), 6)).concat([...this.wires.values()].map(w => w.box()));
+    const boxes = [...this.blocks.values()].map(b => grow(b.extent(), 6)).concat([...this.wires.values()].map(w => w.box()));
     return boxes.length ? boxes.reduce(unite) : null;
   }
 
   svg({ exporting = false, selection = new Set() } = {}) {
     const used = q => this.portUsed(q), blocks = [...this.blocks.values()];
     const draw = b => b.svg({ used, exporting, selected: selection.has(b.d.id) });
+    const ties = exporting ? [] : blocks.filter(b => selection.has(b.d.id) && b.d.follow !== undefined)
+      .map(b => [b.d, this.blocks.get(b.d.follow).d]);         // shows which block a selected label is snapped to
     return blocks.filter(b => b.d.shape === "frame").map(draw).join("")
+      + ties.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SELECT}" stroke-dasharray="3 4"/>`).join("")
       + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("")
       + blocks.filter(b => b.d.shape !== "frame").map(draw).join("");
   }
@@ -485,19 +693,21 @@ function exportSvg(diagram, footer) {
   const margin = 24, gap = 14, body = diagram.bounds(), bw = body[2] - body[0], bh = body[3] - body[1];
   const families = new Set([...diagram.blocks.values()].filter(b => b.d.shape !== "text").map(b => b.d.domain));
   const kinds = new Set([...diagram.wires.values()].map(w => w.d.kind));
-  const legend = Object.entries(DOMAINS).filter(([key]) => key !== "generic" && families.has(key))
+  const bare = lineTheme();                                    // a figure: no legend and no file name
+  if (bare) footer = "";
+  const legend = bare ? [] : Object.entries(DOMAINS).filter(([key]) => key !== "generic" && families.has(key))
     .map(([key, [label, fill, edge]]) => [label + " block", edge, key === "eo" ? "url(#half)" : fill, true])
     .concat(Object.entries(WIRE_KINDS).filter(([key]) => kinds.has(key))
       .map(([, [label, colour, style]]) => [label, colour, style, false]));
   const legendW = legend.reduce((sum, e) => sum + 58 + textWidth(e[0], "label"), 0);
-  const width = Math.max(bw, legendW + textWidth(footer, "label") + 20, 360);
+  const width = Math.max(bw, legendW + textWidth(footer, "label") + 20, bare ? 0 : 360);
   const { title, description } = diagram.info;
   const titleLines = title.trim() ? wrap(title, "head", width) : [];
   const textLines = description.trim() ? wrap(description.trim(), "desc", width) : [];
   let head = titleLines.length * lineHeight("head") + textLines.length * lineHeight("desc");
   head += head ? gap : 0;
-  const W = Math.ceil(width + 2 * margin), H = Math.ceil(head + bh + gap + 18 + 2 * margin);
-  const out = [`<rect width="${W}" height="${H}" fill="white"/>`,
+  const W = Math.ceil(width + 2 * margin), H = Math.ceil(head + bh + (bare ? 0 : gap + 18) + 2 * margin);
+  const out = [`<rect data-name="Background" width="${W}" height="${H}" fill="white"/>`,
     drawLines(titleLines, "head", margin, margin, width, "start", INK),
     drawLines(textLines, "desc", margin, margin + titleLines.length * lineHeight("head"), width, "start", INK),
     `<g transform="translate(${n2(margin + (width - bw) / 2 - body[0])} ${n2(margin + head - body[1])})">`,
@@ -513,7 +723,7 @@ function exportSvg(diagram, footer) {
   }
   out.push(drawLines([footer], "label", margin, y + 1, width, "end", "#6B7280"));
   return { width: W, height: H, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" `
-    + `viewBox="0 0 ${W} ${H}" font-family="${FONT_FAMILY}">${SVG_DEFS}${out.join("")}</svg>` };
+    + `viewBox="0 0 ${W} ${H}" font-family="${theme.family}">${SVG_DEFS}${out.join("")}</svg>` };
 }
 
 // ---------------------------------------------------------------- files
@@ -533,6 +743,7 @@ function checkContent(content) {
   if (!isObject(content) || content.format !== FORMAT) throw new Error("This is not a block diagram file.");
   if ((content.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
   const out = { title: String(content.title ?? ""), description: String(content.description ?? ""), blocks: [], wires: [] };
+  if (has(THEMES, content.theme) && content.theme !== "standard") out.theme = content.theme;
   const ports = new Set(), ids = new Set();
   const claim = id => {
     if (id === undefined || ids.has(String(id))) throw new Error("The file has a block or connection without its own id.");
@@ -544,6 +755,7 @@ function checkContent(content) {
     b.id = claim(b.id);
     for (const key of ["x", "y", "w", "h", "angle"]) b[key] = whole(b[key]);
     for (const key of ["type", "title", "note", "glyph"]) b[key] = String(b[key]);
+    if (b.follow !== undefined) b.follow = String(b.follow);
     for (const key of ["show_note", "mirror"]) b[key] = Boolean(b[key]);
     if (b.angle % 90) throw new Error(`Block "${b.title}" has an unknown orientation.`);
     if (!has(SHAPES, b.shape) || !has(DOMAINS, b.domain)) throw new Error(`Block "${b.title}" has an unknown shape or family.`);
@@ -561,6 +773,7 @@ function checkContent(content) {
     const w = { arrow: "forward", note: "", via: [], ...clone(d) };
     w.id = claim(w.id);
     w.note = String(w.note);
+    if (!/^#[0-9a-f]{6}$/i.test(w.colour)) delete w.colour;
     for (const end of ["a", "b"]) {
       if (!Array.isArray(w[end]) || !ports.has(w[end].join("\n")) || !has(WIRE_KINDS, w.kind)) {
         throw new Error("A connection points to a block or port that is not in the file.");
