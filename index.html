@@ -94,6 +94,8 @@
       <label class="row">Type <select id="wire-kind"></select></label>
       <label class="row">Arrow <select id="wire-arrow"></select></label>
       <label class="row">Colour <select id="wire-colour"></select></label>
+      <label class="row">Label <select id="label-turn">
+        <option value="0">Horizontal</option><option value="270">Vertical, reads up</option><option value="90">Vertical, reads down</option></select></label>
       <button id="reset-route" title="Drag a connection to add a bend point, double-click a bend point to remove it">Reset route</button>
       <button id="reset-label" title="Put the label back where the program places it" hidden>Reset label position</button>
     </section>
@@ -120,7 +122,7 @@
     <tr><th>Change title, shape, ports</th><td>Select the block and use the panel on the right.</td></tr>
     <tr><th>Resize a block</th><td>Select it and drag the orange corner.</td></tr>
     <tr><th>Reroute a connection</th><td>Drag it to add a bend point. Double-click a bend point to remove it.</td></tr>
-    <tr><th>Move a connection's label</th><td>Drag the text. It then stays at that place along the connection. "Reset label position" puts it back.</td></tr>
+    <tr><th>Move a connection's label</th><td>Drag the text. It then stays at that place along the connection. "Reset label position" puts it back. R turns the text of the selected connection.</td></tr>
     <tr><th>Select several</th><td>Drag a box around them, or Ctrl+click.</td></tr>
     <tr><th>Snap a label to a block</th><td>Select the text label and choose the block under "Snap to", or right-click it. The label then moves with the block. "Position" keeps it above, below or beside the block.</td></tr>
     <tr><th>Theme</th><td>Choose it at the top. It is saved with the diagram. "Line drawing" is black and white with red optical paths, for figures: no arrows on optical paths, no legend.</td></tr>
@@ -140,10 +142,10 @@
 </dialog>
 <script src="js/library.js?v=92ce1a1e"></script>
 <script src="js/routing.js?v=e51792b5"></script>
-<script src="js/diagram.js?v=35bda0bc"></script>
+<script src="js/diagram.js?v=515397d0"></script>
 <script src="js/circuit.js?v=1a5ad81c"></script>
 <script src="js/handoff.js?v=7fb3e964"></script>
 <script src="js/portable.js?v=8849b6fa"></script>
-<script src="js/app.js?v=f26ac5d2"></script>
+<script src="js/app.js?v=d2c767e7"></script>
 </body>
 </html>

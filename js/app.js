@@ -99,6 +99,7 @@ function updateTitle() {
   button("undo").disabled = !undoStack.length && snapshot() === state;
   button("redo").disabled = !redoStack.length;
   for (const n of ["rotate", "flip"]) button(n).disabled = !selectedBlocks().length;
+  if (single() instanceof Wire && single().labelBox) button("rotate").disabled = false;
   button("remove").disabled = !selection.size;
 }
 
@@ -811,6 +812,14 @@ function startLabel(event, wire) {
   };
 }
 
+/** The text of a connection: 0 is horizontal, 270 reads upwards, 90 downwards. */
+function turnLabel(wire, angle) {
+  commit();
+  if (angle) wire.d.labelTurn = angle;
+  else delete wire.d.labelTurn;
+  finishChange();
+}
+
 function resetLabel() {
   delete single().d.label;
   finishChange();
@@ -1104,6 +1113,7 @@ function showSelection() {
     $("wire-kind").value = item.d.kind;
     $("wire-arrow").value = item.d.arrow;
     $("wire-colour").value = item.d.colour || "";
+    $("label-turn").value = item.d.labelTurn || 0;
     $("reset-label").hidden = !item.d.label;
   }
 }
@@ -1270,6 +1280,7 @@ function resetRoute() {
 }
 $("reset-route").addEventListener("click", resetRoute);
 $("reset-label").addEventListener("click", resetLabel);
+$("label-turn").addEventListener("change", () => turnLabel(single(), Number($("label-turn").value)));
 
 // ---------------------------------------------------------------- files
 
@@ -1599,7 +1610,11 @@ const COMMANDS = {
   open, save, saveAs, saveProject: () => saveProject(), makeBlock, editCircuit: () => editCircuit(), exportPdf, exportPng, exportSvg: exportSvgFile, fit, handoff, snapLabels, releaseLabels,
   undo() { commit(); step(undoStack, redoStack); },
   redo() { commit(); step(redoStack, undoStack); },            // a pending change ends the redo history
-  rotate() { eachBlock(b => b.turn()); },
+  rotate() {
+    const wire = single();
+    if (wire instanceof Wire && wire.labelBox) turnLabel(wire, { 0: 270, 270: 90, 90: 0 }[wire.d.labelTurn || 0]);
+    else eachBlock(b => b.turn());
+  },
   flip() { eachBlock(b => b.flip()); },
   remove: removeSelected,
   duplicate() { insert(selectionData()); },
@@ -1704,6 +1719,7 @@ sheet.addEventListener("contextmenu", event => {
   const entries = !item ? { paste: "Paste", selectAll: "Select all", fit: "Fit diagram" } : {
     ...(single() && { editNote: "Edit note" }),
     ...(item instanceof Wire && item.d.via.length && single() && { resetRoute: "Reset route" }),
+    ...(item instanceof Wire && item.labelBox && single() && { rotate: "Rotate label" }),
     ...(item instanceof Wire && item.d.label && single() && { resetLabel: "Reset label position" }),
     ...(single() && item instanceof Block && item.d.circuit && { editCircuit: "Edit circuit" }),
     ...(item instanceof Block && !Diagram.isLabel(item) && { makeBlock: "Put into a new block" }),

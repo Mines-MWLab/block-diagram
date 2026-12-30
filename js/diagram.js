@@ -655,9 +655,9 @@ class Wire {
     const length = ([p, q]) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
     const [[x0, y0], [x1, y1]] = this.segments().reduce((s, t) => (length(t) > length(s) ? t : s));
     const horizontal = y0 === y1;
-    this.labelLines = wrap(note, "label", horizontal ? Math.max(50, Math.abs(x1 - x0) - 16) : 120);
-    const w = Math.max(...this.labelLines.map(s => textWidth(s, "label"))) + 6;
-    const h = lineHeight("label") * this.labelLines.length;
+    this.labelLines = wrap(note, "label", horizontal === !this.d.labelTurn ? Math.max(50, length([[x0, y0], [x1, y1]]) - 16) : 120);
+    let w = Math.max(...this.labelLines.map(s => textWidth(s, "label"))) + 6, h = lineHeight("label") * this.labelLines.length;
+    if (this.d.labelTurn) [w, h] = [h, w];
     let x = horizontal ? (x0 + x1) / 2 - w / 2 : x0 + 5, y = horizontal ? y0 - h - 3 : (y0 + y1) / 2 - h / 2;
     if (this.d.label) {
       const [part, dx, dy] = this.d.label, [u, v] = this.pointAt(part);
@@ -684,9 +684,11 @@ class Wire {
   }
 
   labelSvg({ exporting = false, selected = false }) {
-    const [l, t, r, b] = this.labelBox, colour = selected ? SELECT : this.colour();
+    const [l, t, r, b] = this.labelBox, colour = selected ? SELECT : this.colour(), turn = this.d.labelTurn;
+    const x = (l + r) / 2, y = (t + b) / 2, [w, h] = turn ? [b - t, r - l] : [r - l, b - t];
+    const text = drawLines(this.labelLines, "label", x - w / 2, y - h / 2, w, "middle", lineTheme() && !selected ? INK_LINE : darker(colour, 120));
     return `<rect x="${n2(l)}" y="${n2(t)}" width="${n2(r - l)}" height="${n2(b - t)}" fill="white" fill-opacity=".84"${exporting ? "" : ' data-label="1"'}/>`
-      + drawLines(this.labelLines, "label", l, t, r - l, "middle", lineTheme() && !selected ? INK_LINE : darker(colour, 120));
+      + (turn ? `<g transform="rotate(${turn} ${n2(x)} ${n2(y)})">${text}</g>` : text);
   }
 
   svg({ exporting = false, selected = false }) {
@@ -783,7 +785,7 @@ class Diagram {
     this.blocks.set(node.d.id, node);
     this.wires.delete(d.id);
     for (const half of [{ ...d, b: end, via: d.via.slice(0, leg), arrow: ["back", "both"].includes(d.arrow) ? "back" : "none" },
-      { ...d, id: newId(), a: end, via: d.via.slice(leg), note: "", arrow: ["forward", "both"].includes(d.arrow) ? "forward" : "none" }]) {
+      { ...d, id: newId(), a: end, via: d.via.slice(leg), note: "", label: undefined, labelTurn: undefined, arrow: ["forward", "both"].includes(d.arrow) ? "forward" : "none" }]) {
       this.wires.set(half.id, new Wire(half, this));
     }
     this.routeAll();
@@ -1097,6 +1099,7 @@ function checkSheet(content) {
     w.note = String(w.note);
     if (!/^#[0-9a-f]{6}$/i.test(w.colour)) delete w.colour;
     if (!(Array.isArray(w.label) && w.label.length === 3 && w.label.every(Number.isFinite) && w.label[0] >= 0 && w.label[0] <= 1)) delete w.label;
+    if (w.labelTurn !== 90 && w.labelTurn !== 270) delete w.labelTurn;
     for (const end of ["a", "b"]) {
       if (!Array.isArray(w[end]) || !ports.has(w[end].join("\n"))) {
         throw new Error(`Connection "${w.id}" points to a block or port that is not in the file: ${[w[end]].flat().join(", ")}`);
