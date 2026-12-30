@@ -139,10 +139,10 @@ A wire outside connects to it with \`"a": ["supply", "plus"]\`.
 
 ### In the line drawing theme
 
-- Amplifiers, mixers, circulators, single sources, summing junctions, photodetectors, fiber spools and polarization controllers are
+- Amplifiers, mixers, RF phase shifters, circulators, single sources, summing junctions, photodetectors, fiber spools and polarization controllers are
   drawn as the bare symbol, about 60 x 60. Other blocks are boxes.
 - A block with a symbol has its title outside: above it, or on another side if there are ports on top. Leave room for it.
-  A block without a symbol, or with \`pid\`, \`phase\` or \`box\`, has its title inside.
+  A block without a symbol, or with \`pid\`, \`phase\` (outside the RF family) or \`box\`, has its title inside.
 - Amplifiers point to the right. For one that points up use \`"angle": 270\`, down \`"angle": 90\`, left \`"mirror": true\`.
 - The flat side of a photodetector is on the left, towards the light. For light from above use \`"angle": 90\`.
 

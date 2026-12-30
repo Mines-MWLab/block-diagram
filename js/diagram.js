@@ -148,17 +148,18 @@ const TEXT_BOX = {
 // In this theme some components are drawn as the bare symbol, with the title next to it. The others are plain boxes: with
 // a symbol inside the title goes next to the box, without one it goes inside. These symbols only repeat the title:
 const NO_SYMBOL = new Set(["pid", "phase", "box"]);
-const CIRCLES = new Set(["circulator", "mixer", "sine", "sum"]), LOOPS = new Set(["polctrl", "spool"]);
+const CIRCLES = new Set(["circulator", "mixer", "phase", "sine", "sum", "vphase"]), LOOPS = new Set(["polctrl", "spool"]);
 const RAYS = [...Array(8).keys()].map(n => [Math.cos(n * Math.PI / 8), Math.sin(n * Math.PI / 8)])
   .map(([x, y]) => `<polyline points="${n2(-9 - 7 * x)},${n2(-7 * y)} ${n2(-9 + 7 * x)},${n2(7 * y)}"/>`).join("");
 const PEAK = [...Array(33).keys()].map(n => n - 16).map(x => x + "," + n2(9 - 18 / (1 + (x / 2.2) ** 2))).join(" ");
-const LINE_GLYPHS = { laser: RAYS + '<polyline points="-9,0 17,0"/>', cavity: `<polyline points="${PEAK}"/>` };
+const LINE_GLYPHS = { laser: RAYS + '<polyline points="-9,0 17,0"/>', cavity: `<polyline points="${PEAK}"/>`,
+  ...Object.fromEntries(["phase", "vphase"].map(name => [name, GLYPHS[name].replace(' font-weight="700"', "")])) };      // thin like the lines
 const OPTICAL_ISOLATOR = '<polyline points="-17,0 8,0"/><polygon points="17,0 6.5,-4 6.5,4" fill="currentColor"/>';   // just an arrow
 const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/>';     // a box inside the box
 
 /** How the line drawing theme shows a block: "symbol", "boxed" (symbol in a box) or "" (box with the title inside). */
 function lineLook(d) {
-  if (!has(GLYPHS, d.glyph) || NO_SYMBOL.has(d.glyph)) return "";
+  if (!has(GLYPHS, d.glyph) || (NO_SYMBOL.has(d.glyph) && !(d.glyph === "phase" && d.domain === "rf"))) return "";   // an EOM stays a box
   const plain = d.shape === "rect" || d.shape === "rounded", bare = CIRCLES.has(d.glyph) || LOOPS.has(d.glyph)
     || d.glyph === "amp" || d.glyph === "pd";
   return plain && bare && !(d.glyph === "sine" && channels(d) > 1) ? "symbol" : "boxed";
@@ -401,7 +402,7 @@ class Block {
           + `x2="${n2(w / 2 * along[0])}" y2="${n2(h / 2 * along[1])}"/>${loop(-1)}${loop(0)}${loop(1)}</g>`;
       }
       const scale = w / 22;
-      return `<circle r="${w / 2}" fill="white"/><g transform="scale(${n2(scale)})">${glyphSvg(name, INK_LINE, n2(1.5 / scale))}</g>`;
+      return `<circle r="${w / 2}" fill="white"/><g transform="scale(${n2(scale)})">${glyphSvg(LINE_GLYPHS[name] || name, INK_LINE, n2(1.5 / scale))}</g>`;
     }
     const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5], many = name === "sine" ? Math.min(channels(d), 3) : 1;
     const [gw, gh] = DIRECTIONAL.has(name) && d.angle % 180 ? [24, 34] : [34, 24];

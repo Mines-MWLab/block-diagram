@@ -112,6 +112,7 @@ LIBRARY = {
         ("Mixer", "mixer", "RF rf L in; LO rf B in; IF rf R out"),
         ("IQ mixer", "mixer", "RF rf L in; LO rf B in; I rf R out; Q rf R out"),
         ("RF phase shifter", "phase", _THRU_RF),
+        ("Variable RF phase shifter", "vphase", _THRU_RF + "; ctrl dc B in"),
         ("Low-pass filter", "lpf", _THRU_RF),
         ("High-pass filter", "hpf", _THRU_RF),
         ("Band-pass filter", "bpf", _THRU_RF),
