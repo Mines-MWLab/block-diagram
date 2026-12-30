@@ -407,6 +407,11 @@ const LIBRARY = {
    "- rf L in; - rf R out"
   ],
   [
+   "DC block (symbol only)",
+   "dcblock",
+   "- rf L in; - rf R out"
+  ],
+  [
    "Limiter",
    "limiter",
    "- rf L in; - rf R out"
@@ -589,7 +594,7 @@ const GENERIC_DOMAIN = {
  "Generic control block": "control"
 };
 const GLYPH_H = 24;
-const DIRECTIONAL = new Set(["amp", "antenna", "aom", "balun", "bpd", "bs", "combine", "coupler", "diode", "fiber", "isolator", "laser", "lens", "mirror", "mzm", "pd", "plates", "polarizer", "split", "switch", "tap", "tee", "term", "wilkinson"]);
+const DIRECTIONAL = new Set(["amp", "antenna", "aom", "balun", "bpd", "bs", "combine", "coupler", "dcblock", "diode", "fiber", "isolator", "laser", "lens", "mirror", "mzm", "pd", "plates", "polarizer", "split", "switch", "tap", "tee", "term", "wilkinson"]);
 const GLYPHS = {
  "amp": "<polyline points=\"-17,0 -9,0\"/><polygon points=\"-9,-11 -9,11 10,0\"/><polyline points=\"10,0 17,0\"/>",
  "antenna": "<polyline points=\"-17,8 0,8 0,-10\"/><polyline points=\"-9,-10 0,0 9,-10 -9,-10\"/>",
@@ -607,6 +612,7 @@ const GLYPHS = {
  "computer": "<rect x=\"-12\" y=\"-11\" width=\"24\" height=\"15\"/><polyline points=\"0,4 0,9\"/><polyline points=\"-8,10 8,10\"/>",
  "counter": "<rect x=\"-17\" y=\"-11\" width=\"34\" height=\"22\" rx=\"2\" ry=\"2\"/><text x=\"0\" y=\"4.97\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\" fill=\"currentColor\" stroke=\"none\">Hz</text>",
  "coupler": "<polyline points=\"-17,-9 -10,-9 -4,-2 4,-2 10,-9 17,-9\"/><polyline points=\"-17,9 -10,9 -4,2 4,2 10,9 17,9\"/>",
+ "dcblock": "<polyline points=\"-17,0 -3,0\"/><polyline points=\"-3,-11 -3,11\"/><polyline points=\"3,-11 3,11\"/><polyline points=\"3,0 17,0\"/>",
  "diode": "<polyline points=\"-17,0 -6,0\"/><polygon points=\"-6,-8 -6,8 6,0\"/><polyline points=\"6,-8 6,8\"/><polyline points=\"6,0 17,0\"/>",
  "divide": "<rect x=\"-17\" y=\"-11\" width=\"34\" height=\"22\" rx=\"2\" ry=\"2\"/><text x=\"0\" y=\"5.38\" font-size=\"13\" font-weight=\"700\" text-anchor=\"middle\" fill=\"currentColor\" stroke=\"none\">÷N</text>",
  "fiber": "<polyline points=\"-17,-4 -6,-4 4,0 -6,4 -17,4\"/><polyline points=\"-17,0 4,0\"/><rect x=\"8\" y=\"-9\" width=\"9\" height=\"18\"/>",

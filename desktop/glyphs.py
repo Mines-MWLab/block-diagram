@@ -7,7 +7,7 @@ P = QtCore.QPointF
 W, H = 36, 24
 
 # Symbols that point along the signal path: these turn with the block when it is rotated or flipped.
-DIRECTIONAL = {"laser", "amp", "split", "wilkinson", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
+DIRECTIONAL = {"laser", "amp", "split", "wilkinson", "dcblock", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
                "lens", "fiber", "mirror", "bs", "term", "tee", "balun", "diode", "antenna", "polarizer", "plates"}
 
 
@@ -306,6 +306,13 @@ def tee(p):
     for y in (2, 6):
         p.drawArc(QtCore.QRectF(5, y - 2, 4, 4), -90 * 16, 180 * 16)
     _line(p, 7, 8, 7, 12)
+
+
+def dcblock(p):
+    _line(p, -17, 0, -3, 0)
+    _line(p, -3, -11, -3, 11)
+    _line(p, 3, -11, 3, 11)
+    _line(p, 3, 0, 17, 0)
 
 
 def cap(p):

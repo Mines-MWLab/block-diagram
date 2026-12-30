@@ -122,6 +122,7 @@ LIBRARY = {
         ("Frequency divider", "divide", _THRU_RF),
         ("Bias tee", "tee", "RF rf L in; DC dc B in; RF+DC rf R out"),
         ("DC block", "cap", _THRU_RF),
+        ("DC block (symbol only)", "dcblock", _THRU_RF),
         ("Limiter", "limiter", _THRU_RF),
         ("Balun / transformer", "balun", "- rf L in; + rf R out; − rf R out"),
         ("RF switch", "switch", "- rf L in; - rf R out; - rf R out"),

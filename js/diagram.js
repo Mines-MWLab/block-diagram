@@ -115,7 +115,7 @@ function newBlock(family, name) {
   const [, glyph, ports] = LIBRARY[family].find(entry => entry[0] === name);
   const domain = GENERIC_DOMAIN[name] || family;
   const block = {
-    type: name, title: name, note: "", show_note: true, domain, shape: DOMAIN_SHAPE[domain], glyph,
+    type: name, title: name.replace(" (symbol only)", ""), note: "", show_note: true, domain, shape: DOMAIN_SHAPE[domain], glyph,
     x: 0, y: 0, w: 120, h: 60, angle: 0, mirror: false,
     ports: ports.split(";").filter(e => e.trim()).map((entry, n) => {
       const [label, kind, side, dir] = entry.trim().split(/\s+/);
@@ -162,7 +162,7 @@ const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/
 function lineLook(d) {
   if (!has(GLYPHS, d.glyph) || (NO_SYMBOL.has(d.glyph) && !(d.glyph === "phase" && d.domain === "rf"))) return "";   // an EOM stays a box
   const plain = d.shape === "rect" || d.shape === "rounded", bare = CIRCLES.has(d.glyph) || LOOPS.has(d.glyph)
-    || d.glyph === "amp" || d.glyph === "pd" || (d.glyph === "term" && d.domain === "rf");
+    || d.glyph === "amp" || d.glyph === "pd" || (d.glyph === "term" && d.domain === "rf") || d.glyph === "dcblock";
   return plain && bare && !(d.glyph === "sine" && channels(d) > 1) ? "symbol" : "boxed";
 }
 const channels = d => d.ports.filter(q => q.dir === "out").length;
@@ -247,6 +247,7 @@ class Block {
     if (this.look === "symbol") {
       const s = Math.max(40, ceil20(Math.trunc(d.h)), 20 * count), long = d.glyph === "pd" ? ceil20(s * .6) : ceil20(s * 1.3);
       if (d.glyph === "term") this.w = this.h = ceil20(s * .6);
+      else if (d.glyph === "dcblock") [this.w, this.h] = d.angle % 180 ? [Math.max(ceil20(s * .6), 20 * count), 20] : [20, Math.max(ceil20(s * .6), 20 * count)];
       else [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : d.angle % 180 ? [s, long] : [long, s];
     } else {
       this.w = Math.max(this.w, ceil20(46 + 2 * Math.max(labelRoom("L"), labelRoom("R"))));
@@ -401,6 +402,10 @@ class Block {
         const scale = w / 25, art = GLYPHS.term.replace('<polyline points="-17,0 -8,0"/><rect ', '<rect fill="white" ');
         return `<g transform="${turn.trim()} scale(${n2(scale)}) translate(-4.5 0)">${glyphSvg(art, INK_LINE, n2(1.5 / scale))}</g>`;
       }
+      if (name === "dcblock") {                                // two plates in the line
+        const r = Math.max(w, h) * .35;
+        return `<g transform="${turn.trim()}">` + glyphSvg(`<path d="M-10 0H-3M3 0H10M-3 ${n2(-r)}V${n2(r)}M3 ${n2(-r)}V${n2(r)}"/>`, INK_LINE) + "</g>";
+      }
       if (LOOPS.has(name)) {                                   // fiber loops standing on the line
         const s = Math.min(w, h), r = s * .22, [along, up] = w >= h ? [[1, 0], [0, -1]] : [[0, 1], [1, 0]];
         const loop = n => `<circle cx="${n2(n * r * 1.7 * along[0] + r * up[0])}" cy="${n2(n * r * 1.7 * along[1] + r * up[1])}" r="${n2(r)}"/>`;
@@ -482,7 +487,9 @@ class Block {
         drawLines(this.noteLines, "note", left, y + this.titleLines.length * lineHeight("text"), w, align, ink));
     } else {
       // Leads: on round or pointed shapes the port sits off the outline, so draw a short line towards it.
-      for (const q of this.look === "circuit" ? [] : ports) {
+      const open = this.look === "symbol" && d.glyph === "dcblock";                         // nothing may bridge the gap
+      if (open && !exporting) out.push(`<rect x="${left}" y="${top}" width="${w}" height="${h}" fill="transparent"/>`);
+      for (const q of this.look === "circuit" || open ? [] : ports) {
         const [x, y] = "LR".includes(q.d.side) ? [0, q.y] : [q.x, 0];
         out.push(`<line x1="${q.x}" y1="${q.y}" x2="${x}" y2="${y}" stroke="${portColour[q.d.kind]}" stroke-width="${line ? 1.5 : 1.6}"/>`);
       }
