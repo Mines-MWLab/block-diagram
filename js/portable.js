@@ -1,28 +1,73 @@
-// Makes an exported picture independent of this computer: plain Arial instead of the fonts of the screen, the used letters
-// embedded in the file, or the text turned into shapes. Reads the Arial that is installed (Chrome and Edge only).
+// Makes an exported picture independent of this computer: Arial (or Helvetica Neue in the line drawing theme, where it is
+// installed) instead of the fonts of the screen, the used letters embedded in the file, or the text turned into shapes.
+// Reads the installed font for that (Chrome and Edge only).
 "use strict";
 
 const Portable = (() => {
-  const NAMES = { regular: "ArialMT", bold: "Arial-BoldMT" };
+  const FACES = {
+    arial: { family: "Arial", regular: "ArialMT", bold: "Arial-BoldMT" },
+    neue: { family: "Helvetica Neue", regular: "HelveticaNeue", bold: "HelveticaNeue-Bold" },
+  };
+
+  /** Is a font family installed? Text in it then differs in width from at least one of the generic fonts. */
+  function installed(family) {
+    const canvas = document.createElement("canvas").getContext("2d");
+    const width = font => {
+      canvas.font = "72px " + font;
+      return canvas.measureText("mmmiiiWQ@7").width;
+    };
+    return ["monospace", "serif"].every(other => width(`"${family}", ${other}`) !== width(other));
+  }
+
+  /** The font for exports: the one of the theme if this computer has it. Arial is on every Windows and Mac. */
+  const face = () => (lineTheme() && installed(FACES.neue.family) ? FACES.neue : FACES.arial);
 
   /** A TrueType font file: outlines, widths, and a copy with only some of its letters. */
   class Font {
-    constructor(buffer) {
+    /** name: PostScript name, to find the font in a file with several of them (.ttc, usual on a Mac). */
+    constructor(buffer, name) {
       const v = this.v = new DataView(buffer), tag = at => String.fromCharCode(...new Uint8Array(buffer, at, 4));
-      this.tables = {};
-      for (let n = 0; n < v.getUint16(4); n++) {
-        const at = 12 + 16 * n;
-        this.tables[tag(at)] = [v.getUint32(at + 8), v.getUint32(at + 12)];
+      const directory = start => {
+        this.tables = {};
+        for (let n = 0; n < v.getUint16(start + 4); n++) {
+          const at = start + 12 + 16 * n;
+          this.tables[tag(at)] = [v.getUint32(at + 8), v.getUint32(at + 12)];
+        }
+      };
+      if (tag(0) === "ttcf") {
+        const starts = [...Array(v.getUint32(8)).keys()].map(n => v.getUint32(12 + 4 * n));
+        if (!starts.some(start => (directory(start), this.postscriptName() === name))) throw new Error(`${name} was not found in its font file.`);
+      } else {
+        directory(0);
       }
       const { head, hhea, cmap, glyf } = this.tables;
-      if (!glyf) throw new Error("The Arial font on this computer has an unknown format.");
+      if (!glyf) throw new Error(`The font ${name} on this computer has an unknown format.`);
       this.em = v.getUint16(head[0] + 18);
       this.longLoca = v.getInt16(head[0] + 50) === 1;
       this.metrics = v.getUint16(hhea[0] + 34);
       this.chars = new Map();
       for (let n = 0; n < v.getUint16(cmap[0] + 2); n++) {
         const at = cmap[0] + 4 + 8 * n, sub = cmap[0] + v.getUint32(at + 4);
-        if (v.getUint16(at) === 3 && v.getUint16(at + 2) === 1 && v.getUint16(sub) === 4) this.readCmap(sub);
+        const unicode = v.getUint16(at) === 0 || (v.getUint16(at) === 3 && [1, 10].includes(v.getUint16(at + 2)));
+        if (unicode && v.getUint16(sub) === 4) this.readCmap(sub);
+        if (unicode && v.getUint16(sub) === 12) this.readLongCmap(sub);
+      }
+    }
+
+    postscriptName() {
+      const v = this.v, [at] = this.tables.name, texts = at + v.getUint16(at + 4);
+      for (let n = 0; n < v.getUint16(at + 2); n++) {
+        const entry = at + 6 + 12 * n, bytes = new Uint8Array(v.buffer, texts + v.getUint16(entry + 10), v.getUint16(entry + 8));
+        if (v.getUint16(entry + 6) === 6) return String.fromCharCode(...bytes.filter(b => b));       // may be two bytes per letter
+      }
+      return "";
+    }
+
+    readLongCmap(at) {
+      const v = this.v;
+      for (let n = 0; n < v.getUint32(at + 12); n++) {
+        const [first, last, id] = [0, 4, 8].map(i => v.getUint32(at + 16 + 12 * n + i));
+        for (let c = first; c <= last && c < 0xFFFF; c++) this.chars.set(c, id + c - first);
       }
     }
 
@@ -206,24 +251,26 @@ const Portable = (() => {
     }
   }
 
-  let known = null;
+  const known = new Map();
 
-  /** { regular, bold }: the Arial of this computer. The browser asks the user for permission the first time. */
-  async function loadFonts() {
-    if (known) return known;
+  /** { regular, bold }: the installed font of one of FACES. The browser asks the user for permission the first time. */
+  async function loadFonts(wanted) {
+    if (known.has(wanted)) return known.get(wanted);
     if (!window.queryLocalFonts) throw new Error("Only Chrome and Edge can read the fonts of this computer.");
-    const list = await window.queryLocalFonts({ postscriptNames: Object.values(NAMES) }).catch(() => []);
+    const list = await window.queryLocalFonts({ postscriptNames: [wanted.regular, wanted.bold] }).catch(() => []);
     const out = {};
-    for (const [weight, name] of Object.entries(NAMES)) {
+    for (const weight of ["regular", "bold"]) {
+      const name = wanted[weight];
       const found = list.find(f => f.postscriptName === name);
-      if (!found) throw new Error("The browser was not allowed to read the fonts of this computer, or Arial is not installed.");
-      out[weight] = new Font(await (await found.blob()).arrayBuffer());
+      if (!found) throw new Error("The browser was not allowed to read the fonts of this computer, or " + wanted.family + " is not installed.");
+      out[weight] = new Font(await (await found.blob()).arrayBuffer(), name);
     }
-    return known = out;
+    known.set(wanted, out);
+    return out;
   }
 
   /** Rewrite an exported SVG. Returns { svg, left }, left: lines that could not become shapes. */
-  function convert(source, { fonts = null, shapes = false } = {}) {
+  function convert(source, { font = face(), fonts = null, shapes = false } = {}) {
     const doc = new DOMParser().parseFromString(source, "image/svg+xml"), root = doc.documentElement;
     const used = { regular: new Set(), bold: new Set() }, ids = new Set(["half"]);
     let left = 0;
@@ -253,10 +300,10 @@ const Portable = (() => {
       if (shapes) left++;
       for (const c of text) used[weight].add(c);
       // The first name is the one Illustrator itself writes, the second one is for browsers.
-      e.setAttribute("font-family", `${NAMES[weight]}, Arial, Helvetica, sans-serif`);
+      e.setAttribute("font-family", `${font[weight]}, ${font === FACES.arial ? "" : `'${font.family}', `}Arial, Helvetica, sans-serif`);
     }
     if (fonts) {
-      const faces = Object.keys(used).filter(w => used[w].size).map(w => `@font-face{font-family:Arial;font-weight:${w === "bold" ? 700 : 400};`
+      const faces = Object.keys(used).filter(w => used[w].size).map(w => `@font-face{font-family:'${font.family}';font-weight:${w === "bold" ? 700 : 400};`
         + `src:url("data:font/ttf;base64,${fonts[w].subset(used[w])}") format("truetype")}`);
       if (faces.length) {
         const style = doc.createElementNS(root.namespaceURI, "style");
@@ -267,5 +314,5 @@ const Portable = (() => {
     return { svg: new XMLSerializer().serializeToString(doc), left };
   }
 
-  return { Font, loadFonts, convert };
+  return { FACES, Font, face, loadFonts, convert };
 })();

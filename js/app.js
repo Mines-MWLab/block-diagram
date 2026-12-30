@@ -864,28 +864,38 @@ async function exportPng() {
 }
 
 /** SVG for Illustrator and other drawing programs. Those only use fonts that are installed, also when the file brings its
- *  own, so the user chooses: text to edit (in Arial, which every Windows and Mac has) or text as shapes. */
+ *  own, so the user chooses: text to edit or text as shapes. */
 async function exportSvgFile() {
   const p = picture();
   if (!p) return;
-  const mode = await ask("Export SVG\n\nEditable text: you can retype it in Illustrator. Uses Arial, which is on every Windows and Mac computer.\n\n"
+  let font = Portable.face();
+  const note = font === Portable.FACES.arial ? "Uses Arial, which is on every Windows and Mac computer."
+    : "Uses Helvetica Neue, which every Mac has. On a Windows computer without it, choose Text as shapes.";
+  const mode = await ask("Export SVG\n\nEditable text: you can retype it in Illustrator. " + note + "\n\n"
     + "Text as shapes: looks the same everywhere and needs no font, but the words can no longer be retyped.\n\n"
     + "The browser may ask to see the fonts on this computer: allow it, so that the font can go into the file.",
   { text: "Editable text", shapes: "Text as shapes", cancel: "Cancel" });
   if (mode !== "text" && mode !== "shapes") return;
   let fonts = null, problem = "";
-  try {
-    fonts = await Portable.loadFonts();
-  } catch (error) {
-    problem = error.message;
+  const load = async () => {
+    try {
+      fonts = await Portable.loadFonts(font);
+    } catch (error) {
+      problem = error.message;
+    }
+  };
+  await load();
+  if (mode === "shapes" && !fonts && font !== Portable.FACES.arial) {
+    font = Portable.FACES.arial;
+    await load();
   }
   if (mode === "shapes" && !fonts) {
     await ask(`Could not turn the text into shapes\n\n${problem}\n\nExport it as editable text instead.`, { ok: "OK" });
     return;
   }
-  const { svg, left } = Portable.convert(p.svg, { fonts, shapes: mode === "shapes" });
+  const { svg, left } = Portable.convert(p.svg, { font, fonts, shapes: mode === "shapes" });
   download(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n', svg], { type: "image/svg+xml" }), p.name + ".svg");
-  say(`Exported ${p.name}.svg` + (left ? `. Arial has no shape for some characters, so ${left} line(s) stayed text.`
+  say(`Exported ${p.name}.svg` + (left ? `. ${font.family} has no shape for some characters, so ${left} line(s) stayed text.`
     : problem ? `. The font was not put into the file: ${problem}` : ""));
 }
 

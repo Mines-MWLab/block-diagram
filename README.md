@@ -34,16 +34,17 @@ the browser: choose "Save as PDF" there.
 ## Themes and export (web version)
 
 The theme is saved with the diagram. *Standard* has coloured blocks. *Line drawing* is for figures: white boxes with thin black
-outlines, Arial, red optical paths without arrowheads, black electrical ones with arrowheads. Amplifiers, mixers, circulators,
+outlines, Helvetica Neue (Arial on computers without it, such as most Windows ones), red optical paths without arrowheads, black electrical ones with arrowheads. Amplifiers, mixers, circulators,
 sources, photodetectors and fiber loops are drawn as bare symbols with the title next to them. Exports have no legend and no file
 name. The colour of a single connection can be changed in its panel, in both themes. The desktop version opens these files with
 its own look, keeps the theme, and does not move snapped labels.
 
-- **SVG** is for Illustrator. *Editable text* can be retyped and uses Arial. *Text as shapes* needs no font, but cannot be retyped.
-  Illustrator only uses installed fonts, even if the file brings its own, so choose shapes if Arial is missing there. The font also
+- **SVG** is for Illustrator. *Editable text* can be retyped and uses the font below. *Text as shapes* needs no font, but cannot be retyped.
+  Illustrator only uses installed fonts, even if the file brings its own, so choose shapes if the font is missing there. The font also
   goes into the file, for browsers and other programs that read it. This and the shapes need Chrome or Edge, which ask for
   permission to see the fonts of the computer.
-- **PDF** also uses Arial, which the browser embeds.
+- **PDF**: the browser embeds the font.
+- **Font of both**: Arial. In the *Line drawing* theme it is Helvetica Neue if the computer that exports has it (every Mac does).
 
 ## Optical and RF
 

@@ -18,7 +18,7 @@ const THEMES = {
     },
   },
   line: {
-    label: "Line drawing", family: "Arial, Helvetica, 'Liberation Sans', sans-serif",
+    label: "Line drawing", family: "'Helvetica Neue', Arial, Helvetica, 'Liberation Sans', sans-serif",
     port: { opt: "#D0312D", rf: "#000000", dc: "#000000", any: "#000000" },
     fonts: {
       title: [15, false, 18, 14], note: [12, false, 14, 11], port: [9, false, 12, 10], label: [12, false, 14, 11],
