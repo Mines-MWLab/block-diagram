@@ -12,10 +12,11 @@
 <header>
   <strong id="name">Untitled</strong>
   <nav id="toolbar" aria-label="Main">
-    <button data-do="new">New</button>
+    <button data-do="new" title="New diagram in a tab of its own">New</button>
     <button data-do="open" title="Ctrl+O">Open</button>
     <button data-do="save" title="Ctrl+S">Save</button>
     <button data-do="saveAs" title="Ctrl+Shift+S">Save as</button>
+    <button data-do="saveProject" title="All tabs in one file">Save project</button>
     <button data-do="exportPdf" title="Ctrl+E">Export PDF</button>
     <button data-do="exportSvg" title="For Illustrator and other drawing programs">Export SVG</button>
     <button data-do="exportPng">Export PNG</button>
@@ -34,6 +35,7 @@
     <button data-do="help">Help</button>
   </nav>
 </header>
+<div id="tab-bar"><div id="tabs" role="tablist" aria-label="Diagrams"></div><button id="new-tab" title="New diagram" aria-label="New diagram">+</button></div>
 <main>
   <aside id="palette" aria-label="Components">
     <div id="families"></div>
@@ -42,6 +44,7 @@
   </aside>
   <div id="stage">
     <svg id="sheet" tabindex="0" aria-label="Diagram"><g id="view"><g id="content"></g><g id="overlay"></g></g></svg>
+    <nav id="trail" aria-label="Where you are" hidden></nav>
     <p id="hint">Drag components from the left onto this sheet.<br>Drag from port to port to connect them.</p>
   </div>
   <aside id="properties" aria-label="Properties">
@@ -50,21 +53,39 @@
       <label>Title <input id="info-title" placeholder="e.g. Fiber delay test, run 1"></label>
       <label class="tall">Description <textarea id="info-text" placeholder="Anything that belongs to the whole setup: dataset, date, operating conditions ..."></textarea></label>
     </section>
+    <section id="page-circuit" hidden>
+      <h2>Circuit in a block</h2>
+      <p>Draw the circuit with the parts of the "Circuit" list. Every input or output terminal on this sheet becomes a port of the block, on the side where the terminal is.</p>
+      <p>Drop a connection on a line, or a node on a line, to branch it.</p>
+      <button id="leave-circuit">Back to the diagram</button>
+    </section>
     <section id="page-block" hidden>
       <h2 id="block-type"></h2>
-      <label>Title <textarea id="block-title" rows="2"></textarea></label>
-      <label class="tall">Note <textarea id="block-note" placeholder="Make and model, settings, serial number ..."></textarea></label>
+      <div id="circuit" hidden>
+        <button id="edit-circuit">Edit circuit</button>
+        <label class="row"><input id="circuit-show" type="checkbox"> Show the circuit on the diagram</label>
+      </div>
+      <label><span id="title-label">Title</span> <textarea id="block-title" rows="2"></textarea></label>
+      <label class="tall"><span id="note-label">Note</span> <textarea id="block-note" placeholder="Make and model, settings, serial number ..."></textarea></label>
       <label class="row"><input id="block-show" type="checkbox"> Show note on the diagram</label>
-      <label class="row">Family <select id="block-domain"></select></label>
-      <label class="row">Shape <select id="block-shape"></select></label>
-      <div class="row"><span id="glyph-label">Symbol</span> <select id="block-glyph" hidden></select>
-        <button id="glyph-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="glyph-label glyph-button"></button></div>
+      <div id="terminal" hidden>
+        <label class="row">Signal <select id="terminal-kind"></select></label>
+        <label class="row">Seen from outside <select id="terminal-dir"></select></label>
+      </div>
+      <label class="row" id="family-row">Family <select id="block-domain"></select></label>
+      <div id="looks">
+        <label class="row">Shape <select id="block-shape"></select></label>
+        <div class="row"><span id="glyph-label">Symbol</span> <select id="block-glyph" hidden></select>
+          <button id="glyph-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="glyph-label glyph-button"></button></div>
+      </div>
       <div id="label-snap" hidden>
         <label class="row">Snap to <select id="block-follow"></select></label>
         <label class="row">Position <select id="block-place"></select></label>
       </div>
+      <div id="port-editor">
       <table id="ports"><thead><tr><th>Port</th><th>Signal</th><th>Side</th><th>Direction</th><th></th></tr></thead><tbody></tbody></table>
       <button id="add-port">Add port</button>
+      </div>
     </section>
     <section id="page-wire" hidden>
       <h2>Connection</h2>
@@ -77,7 +98,8 @@
     </section>
     <section id="page-many" hidden>
       <h2 id="many-count"></h2>
-      <p>Drag to move them together. Ctrl+C and Ctrl+V copy them, also into another diagram tab.</p>
+      <p>Drag to move them together. Ctrl+C and Ctrl+V copy them, also into another tab.</p>
+      <button id="make-block" title="Lines that leave the selection become its inputs and outputs">Put into a new block</button>
       <button id="snap-labels" hidden>Snap label to block</button>
     </section>
   </aside>
@@ -85,7 +107,7 @@
 <footer id="status" role="status"></footer>
 <menu id="context" hidden></menu>
 <div id="glyph-list" role="listbox" aria-labelledby="glyph-label" hidden></div>
-<input id="file" type="file" accept=".bdg,.json" hidden>
+<input id="file" type="file" accept=".bdg,.bdproj,.json" multiple hidden>
 <dialog id="ask"><p></p><div class="buttons"></div></dialog>
 <dialog id="help">
   <h2>Block Diagram</h2>
@@ -103,7 +125,12 @@
     <tr><th>Zoom, move around</th><td>Mouse wheel, drag with the middle button or with Space held down.</td></tr>
     <tr><th>Keys</th><td>R rotate, F flip, Del delete, arrows nudge, Ctrl+C / X / V copy, cut, paste, Ctrl+D duplicate, Ctrl+Z / Y undo, redo, Ctrl+S save, Ctrl+E export PDF, Ctrl+0 fit.</td></tr>
     <tr><th>Sketch to diagram</th><td>Copies or downloads instructions for any AI agent. Give them to it together with pictures of your sketch, and open the .bdg file it returns, or paste its answer on the sheet with Ctrl+V.</td></tr>
-    <tr><th>Files</th><td>.bdg files are the same as in the desktop program. Drop one on the sheet to open it. Chrome and Edge save back to the same file, other browsers download a copy.</td></tr>
+    <tr><th>Circuits</th><td>The "Circuit" list has electrical parts. Drag from the end of one part to another, or onto a line to branch it. Double-click a part to type its value. Parts work on any sheet.</td></tr>
+    <tr><th>Circuit in a block</th><td>Add a "Circuit block" and double-click it to draw inside. Its input and output terminals are the ports of the block. Or select parts that are already on the sheet and choose "Put into a new block". The orange corner changes the size of the drawing.</td></tr>
+    <tr><th>Tabs</th><td>Every tab is a diagram of its own. Double-click a tab to rename it, drag it to move it.</td></tr>
+    <tr><th>Projects</th><td>"Save project" puts all tabs into one .bdproj file. "Open" and dropping a file on the sheet take projects and single diagrams. Ctrl+S saves the diagram to its own file, if it has one, and the project, if one is open.</td></tr>
+    <tr><th>After a restart</th><td>This browser keeps all tabs, also what is not saved, until you close them or clear the browser data. A * marks what is not in a file yet. Anyone who uses this browser on this computer sees them too.</td></tr>
+    <tr><th>Files</th><td>.bdg files are the same as in the desktop program, which shows circuits as plain boxes. Chrome and Edge save back to the same file, other browsers download a copy.</td></tr>
     <tr><th>PDF</th><td>Choose "Save as PDF" in the print window that opens. The font is embedded.</td></tr>
     <tr><th>SVG</th><td>For Illustrator. "Editable text" can be retyped and uses Arial, or Helvetica Neue in the line drawing theme if this computer has it. "Text as shapes" needs no font at all (Chrome and Edge only).</td></tr>
   </table>
@@ -112,6 +139,7 @@
 <script src="js/library.js"></script>
 <script src="js/routing.js"></script>
 <script src="js/diagram.js"></script>
+<script src="js/circuit.js"></script>
 <script src="js/handoff.js"></script>
 <script src="js/portable.js"></script>
 <script src="js/app.js"></script>

@@ -23,6 +23,8 @@ There are two versions, and both read and write the same `.bdg` files:
 | Resize a block | Select it, drag the orange corner. |
 | Reroute a connection | Drag it to add a bend point. Double-click a bend point to remove it. |
 | Snap a text label to a block | Web version: select the label and choose the block under *Snap to*, or right-click it. It then moves with the block. *Position* keeps it above, below or beside the block. |
+| Draw an electrical circuit | Web version: use the parts of the *Circuit* list (see below). |
+| Several diagrams at once | Web version: every tab is a diagram of its own (see below). |
 | Change the look | Web version: choose the theme at the top (see below). |
 | Title and description of the diagram | Click an empty spot, use the panel on the right. |
 | Zoom, move around | Mouse wheel, drag with the middle button (web: or hold Space and drag). `Ctrl+0` fits everything. |
@@ -30,6 +32,28 @@ There are two versions, and both read and write the same `.bdg` files:
 Keys: `R` rotate, `F` flip, `Del` delete, arrows nudge, `Ctrl+C/X/V` copy, cut, paste, `Ctrl+D` duplicate, `Ctrl+Z/Y` undo,
 redo, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+E` export PDF. The web version makes the PDF through the print window of
 the browser: choose "Save as PDF" there.
+
+## Circuits (web version)
+
+The *Circuit* list has sources, resistors, capacitors, inductors, diodes, transistors, switches, logic gates and more. They work on
+every sheet. Drag from the end of one part to another, or onto a line, which puts a node there. Double-click a part to type its value.
+
+- **Circuit in a block:** add a *Circuit block* and double-click it to open the sheet inside. Every input or output terminal on that
+  sheet is a port of the block. The block shows its circuit, the orange corner changes the size. It can be shown as a plain block too.
+- **From parts to a block:** select them and choose *Put into a new block*. Lines that leave the selection become ports. This works
+  with any blocks, also with blocks that contain a circuit.
+- *Adjustable DC voltage* is a finished example: a battery and a potentiometer. *Example* shows it with a piezo.
+
+The desktop version shows parts and circuits as plain boxes and keeps their data.
+
+## Tabs, projects and restarts (web version)
+
+- Every tab has its own diagram, undo history and theme. Double-click a tab to rename it, drag it to move it.
+- *Save* writes one diagram to a `.bdg` file. *Save project* writes all tabs to one `.bdproj` file. *Open* takes both. With a project
+  open, `Ctrl+S` saves the project, and also the diagram if that has a file of its own.
+- The browser keeps all tabs, saved or not, and shows them again after a refresh or a restart. A `*` marks what is not in a file.
+  This is stored in the browser of that computer only and goes away with the browser data, so files are still the safe copy. The
+  undo history is not kept.
 
 ## Themes and export (web version)
 
@@ -64,7 +88,7 @@ RF and control / DC ports can be mixed. The ports of a "Generic block" accept an
 
 - **Add a component:** add one line to `LIBRARY` in `desktop/components.py` (the top of that file explains the format), then
   run `python tools/build_library.py`. It writes `js/library.js`, so the web version gets the same component. New symbols go
-  into `desktop/glyphs.py` and travel the same way. A `.bdg` file holds its own copy of every block, so old diagrams never change.
+  into `desktop/glyphs.py` and travel the same way. Circuit parts are only in the web version, in `js/circuit.js`. A `.bdg` file holds its own copy of every block, so old diagrams never change.
 - **Routing:** `js/routing.js` is a translation of `desktop/routing.py`. Change both.
 - **Use the web version locally:** double-click `index.html`. It needs no server and no internet.
 - **Publish:** push to `main`, GitHub Pages does the rest.

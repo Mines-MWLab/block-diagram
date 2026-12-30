@@ -20,16 +20,33 @@ const HANDOFF_EXAMPLE = {
   ],
 };
 
+/** An electrical circuit, and a block that has it inside. */
+const HANDOFF_CIRCUIT = {
+  id: "supply", type: "Circuit block", title: "Adjustable voltage", x: 0, y: 0,
+  circuit: {
+    blocks: [
+      { id: "bt", type: "Battery", title: "BT1", note: "9 V", x: 0, y: 0, angle: 90 },
+      { id: "rv", type: "Potentiometer", title: "RV1", note: "10 kΩ", x: 120, y: 0, angle: 90 },
+      { id: "plus", type: "Output terminal", title: "+", x: 210, y: 0 },
+      { id: "minus", type: "Output terminal", title: "−", x: 210, y: 50 },
+    ],
+    wires: [{ id: "c1", a: ["bt", "p1"], b: ["rv", "p1"] }, { id: "c2", a: ["bt", "p2"], b: ["rv", "p2"] },
+      { id: "c3", a: ["rv", "p3"], b: ["plus", "p1"] }, { id: "c4", a: ["rv", "p2"], b: ["minus", "p1"] }],
+  },
+};
+
 function handoffText() {
   const table = entries => Object.entries(entries).map(([key, label]) => `\`${key}\` ${Array.isArray(label) ? label[0] : label}`).join(", ");
   const ports = list => list.map(q => `${q.id}${q.name ? ` "${q.name}"` : ""} ${q.kind} ${q.side} ${q.dir}`).join("; ") || "no ports";
-  const library = Object.entries(LIBRARY).map(([family, entries]) => `### ${DOMAINS[family][0]}\n\n` + entries.map(([name]) => {
+  const parts = LIBRARY.circuit.map(([name]) => newBlock("circuit", name)).filter(b => b.part && PARTS[b.part].ports).map(b =>
+    `- \`${b.type}\` (${b.w} x ${b.h}): ` + partPorts(b).map(q => `${q.d.id}${q.d.name ? ` "${q.d.name}"` : ""} at ${q.x}, ${q.y}`).join("; ")).join("\n");
+  const library = Object.entries(LIBRARY).filter(([family]) => family !== "circuit").map(([family, entries]) => `### ${FAMILIES[family][0]}\n\n` + entries.map(([name]) => {
     const b = newBlock(family, name);
     return `- \`${name}\` (symbol \`${b.glyph || "none"}\`, ${b.w} x ${b.h}): ${ports(b.ports)}`;
   }).join("\n")).join("\n\n");
   return `# Task: turn a sketch into a Block Diagram file
 
-You get one or more images of a sketch, whiteboard, slide or screenshot of an optical, RF or control setup. Redraw it as **one JSON
+You get one or more images of a sketch, whiteboard, slide or screenshot of an optical, RF, control or electrical setup. Redraw it as **one JSON
 file** that the program Block Diagram (https://mines-mwlab.github.io/block-diagram/) can open. If no image is attached, ask for it.
 
 ## What to deliver
@@ -96,6 +113,30 @@ Symbols that exist: ${Object.keys(GLYPHS).map(k => `\`${k}\``).join(", ")}.
 - Other free text is a \`Text label\` without \`follow\`.
 - A box drawn around several blocks is a \`Frame\`. Its \`w\` and \`h\` must cover the blocks inside and leave 30 or more around them.
 
+### Electrical circuits
+
+Draw resistors, batteries, transistors and the like with the circuit parts listed at the end.
+
+- \`title\` is the name (\`R1\`) and \`note\` the value (\`10 kΩ\`), both printed next to the symbol. Leave out what the image does not show.
+- Leave out \`ports\`, \`w\` and \`h\`. The ports of a part are fixed: \`p1\`, \`p2\` ... at the places in the list, counted from its centre.
+- Unlike in other blocks, \`angle\` and \`mirror\` **do** move the ports. Most parts lie flat with \`p1\` on the left: \`"angle": 90\` puts \`p1\` on
+  top, 180 on the right, 270 at the bottom.
+- \`x\` and \`y\` are multiples of 10. Put parts about 100 to 120 apart.
+- Lines have no arrows. Several lines may end on one port. Where a line branches elsewhere, use a \`Node (junction)\` and connect
+  every line to its port \`p1\`.
+- \`Box with text\` is a box with any text and with ports as in other blocks.
+
+If the image shows a circuit inside a box, make one block of type \`Circuit block\` with the key \`"circuit": { "blocks": [ ... ], "wires": [ ... ] }\`.
+The circuit has its own coordinates and its own ids. Every \`Input terminal\` and \`Output terminal\` in it is a port of the block: the id
+of the terminal is the id of the port, its \`title\` the name. Input terminals point to the right and make a port on the left side of the block,
+output terminals the other way round. The block gets its size from the circuit, about 40 wider and 30 higher than it. Example:
+
+\`\`\`json
+${JSON.stringify(HANDOFF_CIRCUIT, null, 1)}
+\`\`\`
+
+A wire outside connects to it with \`"a": ["supply", "plus"]\`.
+
 ### In the line drawing theme
 
 - Amplifiers, mixers, circulators, single sources, summing junctions, photodetectors, fiber spools and polarization controllers are
@@ -120,6 +161,12 @@ Symbols that exist: ${Object.keys(GLYPHS).map(k => `\`${k}\``).join(", ")}.
 - An \`opt\` port only connects to an \`opt\` port (kind \`fiber\` or \`beam\`) or an \`any\` port. \`rf\` and \`dc\` ports may be mixed.
 - A line that splits needs a block at the split (splitter, tap or coupler). A port may also have several electrical wires.
 
+## Several diagrams
+
+If the images show several independent diagrams, make one file per diagram, or one project file whose name ends in \`.bdproj\`:
+\`{ "format": "${PROJECT}", "version": ${VERSION}, "tabs": [ { "name": "...", "diagram": { ... } } ] }\`. Each \`diagram\` is a complete
+file as described above.
+
 ## Distances
 
 Blocks are usually 120 x 60. Use about 180 to 200 from centre to centre in a row and 140 to 160 between rows. Blocks must not
@@ -130,6 +177,12 @@ overlap (frames may contain blocks).
 Each line: name (symbol, size): its ports as id "name" kind side dir.
 
 ${library}
+
+### Circuit parts
+
+Each line: name (width x height): its ports as id "name" at x, y from the centre, for \`"angle": 0\`. y grows downwards.
+
+${parts}
 
 ## Example
 
@@ -143,7 +196,7 @@ ${JSON.stringify(HANDOFF_EXAMPLE, null, 1)}
 
 - The JSON parses. \`format\` and \`version\` are right.
 - All ids are unique. Every \`a\` and \`b\` names a block and a port that exist. Every \`follow\` names a block that exists.
-- Every \`type\` is in the list, and every \`kind\`, \`side\`, \`dir\`, \`shape\`, \`domain\` and \`glyph\` is one of the listed values.
+- Every \`type\` is in one of the lists, and every \`kind\`, \`side\`, \`dir\`, \`shape\`, \`domain\` and \`glyph\` is one of the listed values.
 - No optical port is wired to an electrical one.
 - Blocks do not overlap, and the arrangement matches the image.
 - Every component and every line of the image is there once, and nothing else.

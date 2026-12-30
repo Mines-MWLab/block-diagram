@@ -2,7 +2,7 @@
 // for measuring text. The sizes follow desktop/block_diagram.py, so a file looks the same in both programs.
 "use strict";
 
-const FORMAT = "piclab-block-diagram", VERSION = 1, GRID = 10;
+const FORMAT = "piclab-block-diagram", PROJECT = FORMAT + "-project", VERSION = 1, GRID = 10;
 const SIDE_VEC = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
 const PORT_COLOUR = { opt: "#C0392B", rf: "#1F5FA8", dc: "#557A2B", any: "#555555" };
 const SELECT = "#E08A00", INK = "#1E1E1E", INK_LINE = "#000000";
@@ -107,6 +107,7 @@ function wireFits(wire, a, b) {
 }
 
 function newBlock(family, name) {
+  if (family === "circuit") return newCircuitBlock(name);
   const [, glyph, ports] = LIBRARY[family].find(entry => entry[0] === name);
   const domain = GENERIC_DOMAIN[name] || family;
   const block = {
@@ -183,6 +184,8 @@ class Block {
   rebuild() {
     const d = this.d, sides = {};
     for (const s in SIDES) sides[s] = d.ports.filter(q => q.side === s);
+    if (d.part && PARTS[d.part].ports) return this.sizePart();
+    if (d.circuit && d.show_circuit !== false && d.circuit.blocks.length) return this.sizeCircuit();
     this.w = Math.max(Math.trunc(d.w), 40, 20 * Math.max(sides.T.length, sides.B.length));
     this.look = lineTheme() && d.shape !== "frame" && d.shape !== "text" ? lineLook(d) : "";
     this.caption = null;
@@ -246,17 +249,98 @@ class Block {
     this.textBox = [-this.w / 2, -this.h / 2, this.w, this.h];
   }
 
+  /** Size and ports of a circuit part. */
+  sizePart() {
+    const d = this.d, { w, h } = PARTS[d.part], ports = partPorts(d), sides = { L: [], R: [], T: [], B: [] };
+    [this.w, this.h] = d.angle % 180 ? [h, w] : [w, h];
+    this.look = "part";
+    d.ports = ports.map(q => q.d);
+    this.ports = new Map(ports.map(q => [q.d.id, { block: this, d: q.d, x: q.x, y: q.y }]));
+    for (const q of d.ports) sides[q.side].push(q);
+    this.caption = null;
+    this.placeCaption(sides, d.show_note ? d.note.trim() : "", "note");
+    if (d.part === "potentiometer" && this.caption) {          // close to the symbol, not to the box around it
+      const [vx, vy] = SIDE_VEC[d.ports[2].side];
+      this.caption.x += 9 * vx;
+      this.caption.y += 9 * vy;
+    }
+    if (d.part === "terminal" && this.caption) {               // the name continues the line, on the other side of the circle
+      const c = this.caption, side = OPPOSITE[d.ports[0].side];
+      [c.x, c.y, c.align] = { L: [-15 - c.w, -c.h / 2, "end"], R: [15, -c.h / 2, "start"], T: [-c.w / 2, -14 - c.h, "middle"],
+        B: [-c.w / 2, 14, "middle"] }[side];
+    }
+  }
+
+  /** Size and ports of a block that shows the circuit inside it. The ports sit level with the terminals of the circuit. */
+  sizeCircuit() {
+    const d = this.d, note = d.show_note ? d.note.trim() : "", sides = { L: [], R: [], T: [], B: [] };
+    if (this.sheet !== d.circuit) {
+      this.sheet = d.circuit;
+      this.inner = new Diagram({ blocks: clone(d.circuit.blocks), wires: clone(d.circuit.wires) }, true);
+    }
+    for (const q of d.ports) sides[q.side].push(q);
+    const ends = new Map(), boxes = [];
+    for (const b of this.inner.blocks.values()) {
+      if (b.d.part === "terminal") {
+        const q = b.ports.get("p1"), x = b.d.x + q.x, y = b.d.y + q.y;
+        ends.set(b.d.id, [x, y]);
+        boxes.push([x, y, x, y]);
+      } else {
+        boxes.push(b.extent());
+      }
+    }
+    for (const w of this.inner.wires.values()) {
+      const xs = w.points.map(p => p[0]), ys = w.points.map(p => p[1]);
+      boxes.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], ...(w.labelBox ? [w.labelBox] : []));
+    }
+    const [l, t, r, b] = boxes.reduce(unite), cx = snap((l + r) / 2), cy = snap((t + b) / 2), scale = d.scale || 1;
+    const names = Math.max(0, ...[...sides.L, ...sides.R].filter(q => q.name).map(q => textWidth(q.name, "port") + 10));
+    this.frame = { cx, cy, scale, natural: 2 * Math.max(r - cx, cx - l), pad: 2 * Math.max(20, names) };
+    this.w = Math.max(ceil20(scale * this.frame.natural + this.frame.pad), 40, 20 * (Math.max(sides.T.length, sides.B.length) + 1));
+    this.h = Math.max(ceil20(scale * 2 * Math.max(b - cy, cy - t) + 2 * (sides.T.length + sides.B.length ? 24 : 14)), 40,
+      20 * (Math.max(sides.L.length, sides.R.length) + 1));
+    this.look = "circuit";
+    this.ports = new Map();
+    this.leads = [];
+    for (const s in sides) {
+      const [vx, vy] = SIDE_VEC[s], half = (vx ? this.h : this.w) / 2, at = sides[s].map(q => {
+        const [x, y] = ends.get(q.id);
+        return [scale * (x - cx), scale * (y - cy)];
+      });
+      const along = at.map(p => snap(p[vx ? 1 : 0]));
+      for (let n = 1; n < along.length; n++) along[n] = Math.max(along[n], along[n - 1] + 20);     // keep the names apart
+      const over = Math.max(0, along[along.length - 1] - half + 10);
+      sides[s].forEach((q, n) => {
+        const v = Math.max(along[n] - over, 10 + 20 * n - half), x = vx ? vx * this.w / 2 : v, y = vx ? v : vy * this.h / 2;
+        this.ports.set(q.id, { block: this, d: q, x, y });
+        const [u, w] = at[n], mid = vx ? x - vx * (this.frame.pad / 2 - 3) : y - vy * 21;      // a step stays clear of the name
+        this.leads.push([q.kind, vx ? [[u, w], [mid, w], [mid, y], [x, y]] : [[u, w], [u, mid], [x, mid], [x, y]]]);
+      });
+    }
+    this.titleLines = [];
+    this.noteLines = [];
+    this.caption = null;
+    this.placeCaption(sides, note);
+  }
+
+  /** Give the block another circuit. Its terminals become the ports. */
+  setCircuit(sheet) {
+    this.d.circuit = sheet;
+    this.d.ports = circuitPorts(sheet);
+    this.rebuild();
+  }
+
   /** Title and note next to the block, on a side without ports. */
-  placeCaption(sides, note) {
+  placeCaption(sides, note, key = "title") {
     const title = this.d.title.trim(), { w, h } = this;
     if (!title && !note) return;
-    const width = Math.max(w + 20, 130), lines = title ? wrap(title, "title", width) : [], notes = note ? wrap(note, "note", width) : [];
-    const cw = Math.max(...lines.map(s => textWidth(s, "title")), ...notes.map(s => textWidth(s, "note")));
-    const ch = lines.length * lineHeight("title") + notes.length * lineHeight("note");
+    const width = Math.max(w + 20, 130), lines = title ? wrap(title, key, width) : [], notes = note ? wrap(note, "note", width) : [];
+    const cw = Math.max(...lines.map(s => textWidth(s, key)), ...notes.map(s => textWidth(s, "note")));
+    const ch = lines.length * lineHeight(key) + notes.length * lineHeight("note");
     const side = ["T", "B", "R", "L"].find(s => !sides[s].length) || "corner";
     const [x, y, align] = { T: [-cw / 2, -h / 2 - ch - 5, "middle"], B: [-cw / 2, h / 2 + 5, "middle"], R: [w / 2 + 7, -ch / 2, "start"],
       L: [-w / 2 - 7 - cw, -ch / 2, "end"], corner: [w / 2 + 4, -h / 2 - ch, "start"] }[side];
-    this.caption = { lines, notes, x, y, w: cw, h: ch, align };
+    this.caption = { lines, notes, x, y, w: cw, h: ch, align, key };
   }
 
   /** The box and the title next to it. */
@@ -307,11 +391,13 @@ class Block {
   }
 
   turn() {
+    if (this.d.circuit) return this.setCircuit(turnSheet(this.d.circuit, b => b.turn(), (x, y) => [-y, x]));
     this.d.angle = (this.d.angle + (this.d.mirror ? 270 : 90)) % 360;
     this.movePorts({ L: "T", T: "R", R: "B", B: "L" });
   }
 
   flip() {
+    if (this.d.circuit) return this.setCircuit(turnSheet(this.d.circuit, b => b.flip(), (x, y) => [-x, y]));
     this.d.mirror = !this.d.mirror;
     this.movePorts({ L: "R", R: "L", T: "T", B: "B" });
   }
@@ -334,11 +420,11 @@ class Block {
 
   /** SVG of the block. used(port): is it connected; selected: draw the frame with the resize corner. */
   svg({ used, exporting = false, selected = false }) {
+    if (this.look === "part") return this.partSvg({ used, exporting, selected });
     const d = this.d, { w, h } = this, line = lineTheme(), [, fill, edge] = line ? ["", "white", INK_LINE] : DOMAINS[d.domain];
     const ink = line ? INK_LINE : INK, portColour = theme.port;
     const left = -w / 2, top = -h / 2, out = [];
     const ports = [...this.ports.values()].filter(q => !exporting || used(q));
-    const id = `data-block="${esc(d.id)}"`;
     if (d.shape === "frame") {                                 // grab a frame by its border or title, not its inside
       out.push(this.outline((line ? 'fill="none" stroke="#8C8C8C" stroke-width="1.4" stroke-dasharray="10 7"'
         : `fill="${fill}" fill-opacity=".27" stroke="${edge}" stroke-width="1.4" stroke-dasharray="5.6 2.8"`)
@@ -357,19 +443,24 @@ class Block {
         drawLines(this.noteLines, "note", left, y + this.titleLines.length * lineHeight("text"), w, align, ink));
     } else {
       // Leads: on round or pointed shapes the port sits off the outline, so draw a short line towards it.
-      for (const q of ports) {
+      for (const q of this.look === "circuit" ? [] : ports) {
         const [x, y] = "LR".includes(q.d.side) ? [0, q.y] : [q.x, 0];
         out.push(`<line x1="${q.x}" y1="${q.y}" x2="${x}" y2="${y}" stroke="${portColour[q.d.kind]}" stroke-width="${line ? 1.5 : 1.6}"/>`);
       }
-      if (this.look) out.push(this.lineSymbol());
+      if (this.look === "circuit") {
+        const { cx, cy, scale } = this.frame;
+        out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`),
+          ...this.leads.map(([kind, points]) => `<polyline points="${Routing.simplify(points).map(p => p.map(n2).join(",")).join(" ")}" fill="none" `
+            + `stroke="${kind === "opt" ? portColour.opt : ink}" stroke-width="${n2(CIRCUIT_PEN * Math.min(1, scale))}"/>`),
+          `<g transform="scale(${n2(scale)}) translate(${n2(-cx)} ${n2(-cy)})"${exporting ? "" : ' pointer-events="none"'}>${this.inner.svg({ exporting: true, inside: true })}</g>`);
+      } else if (this.look) out.push(this.lineSymbol());
       else out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`));
       if (this.caption) {
         const c = this.caption;
         if (!exporting) out.push(`<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent"/>`);
-        out.push(drawLines(c.lines, "title", c.x, c.y, c.w, c.align, ink),
-          drawLines(c.notes, "note", c.x, c.y + c.lines.length * lineHeight("title"), c.w, c.align, ink));
+        out.push(this.captionSvg(ink));
       }
-      const [tx, ty, tw, th] = this.textBox;
+      const [tx, ty, tw, th] = this.look === "circuit" ? [0, 0, 0, 0] : this.textBox;
       let y = ty + this.topRoom + (th - this.topRoom - this.bottomRoom - this.textH) / 2;
       if (this.hasGlyph && !this.look) {
         const turn = DIRECTIONAL.has(d.glyph) ? ` scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})` : "";
@@ -379,29 +470,73 @@ class Block {
       out.push(drawLines(this.titleLines, "title", tx, y, tw, "middle", ink),
         drawLines(this.noteLines, "note", tx, y + this.titleLines.length * lineHeight("title"), tw, "middle", line ? ink : "#3C3C3C"));
       const lift = d.shape === "rect" || d.shape === "rounded" ? 0 : 7;            // keep clear of the lead line
-      for (const q of this.look === "symbol" ? [] : ports.filter(e => e.d.name)) {
-        const [x, y0, align] = {
+      const named = this.look === "symbol" ? [] : this.look === "circuit" ? [...this.ports.values()] : ports;
+      for (const q of named.filter(e => e.d.name)) {
+        let [x, y0, align] = {
           L: [q.x + 5, q.y - 6 - lift, "start"], R: [q.x - 5, q.y - 6 - lift, "end"],
           T: [q.x, q.y + 3, "middle"], B: [q.x, q.y - 15, "middle"],
         }[q.d.side];
+        if (this.look === "circuit") {                         // beside the line that comes from the circuit
+          if ("TB".includes(q.d.side)) [x, align] = [q.x + 5, "start"];
+          else y0 -= 7;
+        }
         out.push(drawLines([q.d.name], "port", x, y0, 0, align, line ? ink : darker(portColour[q.d.kind], 115)));
       }
     }
-    if (selected) {
-      out.push(`<rect x="${left - 3}" y="${top - 3}" width="${w + 6}" height="${h + 6}" fill="none" stroke="${SELECT}" `
-        + 'stroke-width="1.6" stroke-dasharray="6.4 3.2" pointer-events="none"/>',
-      `<rect class="corner" data-corner="1" x="${w / 2 - 6}" y="${h / 2 - 6}" width="10" height="10" fill="${SELECT}"/>`);
+    if (selected) out.push(this.selectionSvg());
+    out.push(this.portsSvg(line && exporting ? [] : ports, used, exporting));
+    return this.groupSvg(out, exporting);
+  }
+
+  /** A circuit part: the bare symbol with its name and value next to it. */
+  partSvg({ used, exporting, selected }) {
+    const d = this.d, { art, marks } = PARTS[d.part], { w, h } = this, out = [];
+    const ink = d.part === "terminal" && d.ports[0].kind === "opt" ? theme.port.opt : lineTheme() ? INK_LINE : INK;
+    if (!exporting) out.push(`<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="transparent"/>`);
+    out.push(`<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})">${glyphSvg(art, ink, CIRCUIT_PEN)}</g>`);
+    if (marks.length) out.push(glyphSvg(marks.map(([text, x, y]) => partMark(text, ...this.turned([x, y]), ink)).join(""), ink, 1.2));
+    if (this.caption) {
+      const c = this.caption;
+      if (!exporting) out.push(`<rect x="${n2(c.x)}" y="${n2(c.y)}" width="${n2(c.w)}" height="${c.h}" fill="transparent"/>`);
+      out.push(this.captionSvg(ink));
     }
-    for (const q of line && exporting ? [] : ports) {
+    if (selected) out.push(this.selectionSvg(false));
+    if (!exporting) out.push(this.portsSvg([...this.ports.values()], used, false, true));
+    return this.groupSvg(out, exporting, d.part === "node" ? " node" : "");
+  }
+
+  captionSvg(ink) {
+    const c = this.caption;
+    return drawLines(c.lines, c.key, c.x, c.y, c.w, c.align, ink)
+      + drawLines(c.notes, "note", c.x, c.y + c.lines.length * lineHeight(c.key), c.w, c.align, ink);
+  }
+
+  /** Dashed frame of a selected block, with the corner to resize it. */
+  selectionSvg(corner = true) {
+    const { w, h } = this;
+    return `<rect x="${-w / 2 - 3}" y="${-h / 2 - 3}" width="${w + 6}" height="${h + 6}" fill="none" stroke="${SELECT}" `
+      + 'stroke-width="1.6" stroke-dasharray="6.4 3.2" pointer-events="none"/>'
+      + (corner ? `<rect class="corner" data-corner="1" x="${w / 2 - 6}" y="${h / 2 - 6}" width="10" height="10" fill="${SELECT}"/>` : "");
+  }
+
+  /** The markers of these ports. bare: only those without a connection stay visible. */
+  portsSvg(ports, used, exporting, bare = lineTheme()) {
+    const out = [];
+    for (const q of ports) {
       const colour = PORT_COLOUR[q.d.kind], inside = used(q) ? colour : "white";
       const dot = q.d.kind === "opt" ? '<circle class="dot" r="3.2"' : '<rect class="dot" x="-3.2" y="-3.2" width="6.4" height="6.4"';
       const tip = `${q.d.name ? q.d.name + ": " : ""}${PORT_KINDS[q.d.kind]}, ${DIRECTIONS[q.d.dir].toLowerCase()}`;
-      out.push(`<g transform="translate(${q.x} ${q.y})"${exporting ? "" : ` class="port${line && used(q) ? " quiet" : ""}" data-port="${esc(q.d.id)}"`}>`,
+      out.push(`<g transform="translate(${q.x} ${q.y})"${exporting ? "" : ` class="port${bare && used(q) ? " quiet" : ""}" data-port="${esc(q.d.id)}"`}>`,
         exporting ? "" : `<title>${esc(tip)}\nDrag to another port to connect</title><circle r="8" fill="transparent"/>`,
         `${dot} fill="${inside}" stroke="${colour}" stroke-width="1.4"/></g>`);
     }
+    return out.join("");
+  }
+
+  groupSvg(out, exporting, more = "") {
+    const d = this.d, id = `data-block="${esc(d.id)}"`;
     const tip = d.type + (d.note.trim() && !d.show_note ? "\n" + d.note.trim() : "");
-    return `<g transform="translate(${d.x} ${d.y})" ${exporting ? `data-name="${esc(d.title || d.type)}"` : `class="block" ${id}`}>`
+    return `<g transform="translate(${d.x} ${d.y})" ${exporting ? `data-name="${esc(d.title || d.type)}"` : `class="block${more}" ${id}`}>`
       + (exporting ? "" : `<title>${esc(tip)}</title>`) + out.join("") + "</g>";
   }
 }
@@ -428,8 +563,11 @@ class Wire {
   }
 
   reroute(obstacles = [], lanes = [], thorough = false) {
-    const [a, b] = this.ends();
+    let [a, b] = this.ends();
     const at = q => [q.block.d.x + q.x, q.block.d.y + q.y];
+    const { via } = this.d;
+    if (a.block.d.part === "node") a = facing(a.block, via.length ? { d: {}, at: via[0] } : { d: b.d, at: at(b) }, b.block);
+    if (b.block.d.part === "node") b = facing(b.block, via.length ? { d: {}, at: via[via.length - 1] } : { d: a.d, at: at(a) }, null);
     const args = [at(a), SIDE_VEC[a.d.side], at(b), SIDE_VEC[b.d.side]];
     if (this.d.via.length) {
       this.legs = Routing.routeVia(...args, this.d.via);
@@ -441,9 +579,15 @@ class Wire {
     this.placeLabel();
   }
 
+  /** Is this a line of a circuit, between two of its parts? Those are plain black lines. */
+  inCircuit() {
+    return this.ends().every(q => q?.block.d.part);
+  }
+
   /** The user's own colour, else the one of the connection type. */
   colour() {
     const kind = this.d.kind;
+    if (!this.d.colour && kind !== "fiber" && kind !== "beam" && this.inCircuit()) return lineTheme() ? INK_LINE : INK;
     return this.d.colour || (lineTheme() ? (kind === "fiber" || kind === "beam" ? theme.port.opt : INK_LINE) : WIRE_KINDS[kind][1]);
   }
 
@@ -487,7 +631,7 @@ class Wire {
   svg({ exporting = false, selected = false }) {
     const [, , style] = WIRE_KINDS[this.d.kind], colour = selected ? SELECT : this.colour(), thin = lineTheme();
     const optical = this.d.kind === "fiber" || this.d.kind === "beam", arrow = thin && optical ? "none" : this.d.arrow;
-    const width = selected ? 2.4 : thin ? 1.5 : 1.8, p = this.points, ends = p.map(q => [...q]), out = [];
+    const width = selected ? 2.4 : thin || this.inCircuit() ? CIRCUIT_PEN : 1.8, p = this.points, ends = p.map(q => [...q]), out = [];
     if (thin) {                                                // end the line inside the arrowhead, not at its tip
       const shorten = (tip, before, end) => {
         const [dx, dy] = Routing.direction(before, tip);
@@ -531,16 +675,107 @@ class Wire {
 // ---------------------------------------------------------------- diagram
 
 class Diagram {
-  constructor(content) {
-    this.info = { title: content.title, description: content.description, ...(content.theme && { theme: content.theme }) };
-    theme = THEMES[content.theme] || THEMES.standard;
+  /** inside: this is the circuit of a block, drawn in the theme of the diagram around it. */
+  constructor(content, inside = false) {
+    if (!inside) {
+      this.info = { title: content.title, description: content.description, ...(content.theme && { theme: content.theme }) };
+      theme = THEMES[content.theme] || THEMES.standard;
+    }
     this.blocks = new Map(content.blocks.map(d => [d.id, new Block(d)]));
     this.wires = new Map(content.wires.map(d => [d.id, new Wire(d, this)]));
     this.routeAll();
   }
 
   toData() {
-    return { ...this.info, blocks: [...this.blocks.values()].map(b => b.d), wires: [...this.wires.values()].map(w => w.d) };
+    return { ...this.info, ...this.toSheet() };
+  }
+
+  toSheet() {
+    return { blocks: [...this.blocks.values()].map(b => b.d), wires: [...this.wires.values()].map(w => w.d) };
+  }
+
+  /** Title for a new circuit part, with the next free number: R1, R2 ... */
+  freshTitle(d) {
+    const { ref } = PARTS[d.part], base = d.title.replace(/\d+$/, "") || ref;
+    const taken = new Set([...this.blocks.values()].filter(b => b.d.part).map(b => b.d.title));
+    if ((!ref && d.part !== "terminal") || (d.title && !taken.has(d.title))) return d.title;
+    for (let n = base === ref ? 1 : 2; ; n++) if (!taken.has(base + n)) return base + n;
+  }
+
+  /** The line of a circuit within reach of this point, and the nearest point on it: [wire, x, y] or null. */
+  wireAt(x, y, reach = 8) {
+    let best = null;
+    for (const w of this.wires.values()) {
+      if (!w.ends().some(q => q.block.d.part) || w.d.kind === "fiber" || w.d.kind === "beam") continue;
+      const tips = [w.points[0], w.points[w.points.length - 1]];
+      for (const [p, q] of w.segments()) {
+        const u = Math.min(Math.max(snap(x), Math.min(p[0], q[0])), Math.max(p[0], q[0]));
+        const v = Math.min(Math.max(snap(y), Math.min(p[1], q[1])), Math.max(p[1], q[1]));
+        const away = Math.max(Math.abs(u - x), Math.abs(v - y));
+        if (tips.some(p => Math.hypot(p[0] - u, p[1] - v) < 10)) continue;             // there is a port to connect to
+        if (away <= reach && (!best || away < best[3])) best = [w, u, v, away];
+      }
+    }
+    return best;
+  }
+
+  /** Put a node into a line, which becomes two lines. Returns the node. */
+  splitWire(wire, x, y) {
+    const node = new Block({ ...newCircuitBlock("Node (junction)"), id: newId(), x, y }), { d } = wire;
+    const leg = wire.legAt(x, y), end = [node.d.id, "p1"];
+    this.blocks.set(node.d.id, node);
+    this.wires.delete(d.id);
+    for (const half of [{ ...d, b: end, via: d.via.slice(0, leg), arrow: ["back", "both"].includes(d.arrow) ? "back" : "none" },
+      { ...d, id: newId(), a: end, via: d.via.slice(leg), note: "", arrow: ["forward", "both"].includes(d.arrow) ? "forward" : "none" }]) {
+      this.wires.set(half.id, new Wire(half, this));
+    }
+    this.routeAll();
+    return node;
+  }
+
+  /** Points where three or more pieces of one circuit line meet: they get a dot. */
+  junctions() {
+    const nets = new Map(), find = key => {
+      while (nets.get(key) !== key) key = nets.get(key);
+      return key;
+    };
+    const lines = [...this.wires.values()].filter(w => w.inCircuit()), groups = new Map(), dots = [];
+    for (const w of lines) {
+      const [a, b] = [w.d.a, w.d.b].map(end => {
+        const key = end.join("\n");
+        if (!nets.has(key)) nets.set(key, key);
+        return find(key);
+      });
+      nets.set(a, b);
+    }
+    for (const w of lines) {
+      const key = find(w.d.a.join("\n")), group = groups.get(key) || { pieces: [], points: new Map() };
+      groups.set(key, group);
+      group.pieces.push(...w.segments());
+      for (const p of w.points) group.points.set(p.join(), p);
+      for (const q of w.ends()) {                              // the lead of the part itself
+        if (q.block.d.part === "node") continue;
+        const [vx, vy] = SIDE_VEC[q.d.side], x = q.block.d.x + q.x, y = q.block.d.y + q.y;
+        group.pieces.push([[x, y], [x - 5 * vx, y - 5 * vy]]);
+      }
+    }
+    for (const { pieces, points } of groups.values()) {
+      for (const [x, y] of points.values()) {
+        const ways = new Set();
+        for (const [p, q] of pieces) {
+          const [l, r] = [Math.min(p[0], q[0]), Math.max(p[0], q[0])], [t, b] = [Math.min(p[1], q[1]), Math.max(p[1], q[1])];
+          if (t === b && t === y && l <= x && x <= r) {
+            if (l < x) ways.add("L");
+            if (r > x) ways.add("R");
+          } else if (l === r && l === x && t <= y && y <= b) {
+            if (t < y) ways.add("T");
+            if (b > y) ways.add("B");
+          }
+        }
+        if (ways.size > 2) dots.push([x, y]);
+      }
+    }
+    return dots;
   }
 
   obstacles() {
@@ -650,6 +885,8 @@ class Diagram {
 
   /** Connect two ports. Returns [wire or null, message]. */
   connect(a, b) {
+    [a, b] = [a, b].map(q => (q.block.d.part === "node" ? q.block.ports.get("p1") : q));     // a node is one point
+    if (a === b) return [null, "Not connected: both ends are the same point."];
     const same = (q, end) => q.block.d.id === end[0] && q.d.id === end[1];
     if (!compatible(a.d.kind, b.d.kind)) {
       return [null, "Not connected: one port is optical, the other is electrical. "
@@ -663,7 +900,7 @@ class Diagram {
     const da = a.d.dir, db = b.d.dir;
     if ((da === "in" && db !== "in") || (db === "out" && da !== "out")) [a, b] = [b, a];  // from output to input
     const wire = new Wire({ id: newId(), a: [a.block.d.id, a.d.id], b: [b.block.d.id, b.d.id],
-      kind: wireKind(a.d.kind, b.d.kind), arrow: "forward", note: "", via: [] }, this);
+      kind: wireKind(a.d.kind, b.d.kind), arrow: a.block.d.part || b.block.d.part ? "none" : "forward", note: "", via: [] }, this);
     this.wires.set(wire.d.id, wire);
     this.routeAll();
     return [wire, da === db && da !== "io" ? `Connected, but both ports are ${da === "in" ? "inputs" : "outputs"}.` : ""];
@@ -675,14 +912,17 @@ class Diagram {
     return boxes.length ? boxes.reduce(unite) : null;
   }
 
-  svg({ exporting = false, selection = new Set() } = {}) {
-    const used = q => this.portUsed(q), blocks = [...this.blocks.values()];
+  /** inside: for the block around this circuit, which draws the terminals itself. */
+  svg({ exporting = false, selection = new Set(), inside = false } = {}) {
+    const used = q => this.portUsed(q), blocks = [...this.blocks.values()].filter(b => !inside || b.d.part !== "terminal");
+    const dots = this.junctions().map(([x, y]) => `<circle cx="${n2(x)}" cy="${n2(y)}" r="3.4" fill="${lineTheme() ? INK_LINE : INK}"`
+      + `${exporting ? "" : ' pointer-events="none"'}/>`).join("");
     const draw = b => b.svg({ used, exporting, selected: selection.has(b.d.id) });
     const ties = exporting ? [] : blocks.filter(b => selection.has(b.d.id) && b.d.follow !== undefined)
       .map(b => [b.d, this.blocks.get(b.d.follow).d]);         // shows which block a selected label is snapped to
     return blocks.filter(b => b.d.shape === "frame").map(draw).join("")
       + ties.map(([a, b]) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${SELECT}" stroke-dasharray="3 4"/>`).join("")
-      + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("")
+      + [...this.wires.values()].map(w => w.svg({ exporting, selected: selection.has(w.d.id) })).join("") + dots
       + blocks.filter(b => b.d.shape !== "frame").map(draw).join("");
   }
 }
@@ -695,7 +935,7 @@ const SVG_DEFS = `<defs><linearGradient id="half"><stop offset=".499" stop-color
 function exportSvg(diagram, footer) {
   const margin = 24, gap = 14, body = diagram.bounds(), bw = body[2] - body[0], bh = body[3] - body[1];
   const families = new Set([...diagram.blocks.values()].filter(b => b.d.shape !== "text").map(b => b.d.domain));
-  const kinds = new Set([...diagram.wires.values()].map(w => w.d.kind));
+  const kinds = new Set([...diagram.wires.values()].filter(w => !w.inCircuit()).map(w => w.d.kind));
   const bare = lineTheme();                                    // a figure: no legend and no file name
   if (bare) footer = "";
   const legend = bare ? [] : Object.entries(DOMAINS).filter(([key]) => key !== "generic" && families.has(key))
@@ -731,9 +971,19 @@ function exportSvg(diagram, footer) {
 
 // ---------------------------------------------------------------- files
 
+const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+
 /** Read a diagram from parsed JSON. Throws an Error with a readable reason if it cannot be used. */
 function checkContent(content) {
-  const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!isObject(content) || content.format !== FORMAT) throw new Error("This is not a block diagram file.");
+  if ((content.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
+  const out = { title: String(content.title ?? ""), description: String(content.description ?? ""), ...checkSheet(content) };
+  if (has(THEMES, content.theme) && content.theme !== "standard") out.theme = content.theme;
+  return out;
+}
+
+/** The blocks and connections of a diagram, or of the circuit in a block. */
+function checkSheet(content) {
   const list = v => {
     if (v === undefined) return [];
     if (!Array.isArray(v) || !v.every(isObject)) throw new Error("The file is incomplete or damaged.");
@@ -743,10 +993,7 @@ function checkContent(content) {
     if (v === null || v === "" || !Number.isFinite(Number(v))) throw new Error("The file has a position or size that is not a number.");
     return Math.trunc(Number(v));
   };
-  if (!isObject(content) || content.format !== FORMAT) throw new Error("This is not a block diagram file.");
-  if ((content.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
-  const out = { title: String(content.title ?? ""), description: String(content.description ?? ""), blocks: [], wires: [] };
-  if (has(THEMES, content.theme) && content.theme !== "standard") out.theme = content.theme;
+  const out = { blocks: [], wires: [] };
   const ports = new Map(), ids = new Set();
   const claim = id => {
     if (id === undefined || ids.has(String(id))) throw new Error("The file has a block or connection without its own id.");
@@ -761,8 +1008,18 @@ function checkContent(content) {
     for (const key of ["type", "title", "note", "glyph"]) b[key] = String(b[key]);
     if (b.follow !== undefined) b.follow = String(b.follow);
     for (const key of ["show_note", "mirror"]) b[key] = Boolean(b[key]);
+    if (b.part !== undefined && !has(PARTS, b.part)) delete b.part;                  // from a newer version: a plain box
+    b.angle = (b.angle % 360 + 360) % 360;
     if (b.angle % 90) throw new Error(`Block "${b.title}" has an unknown orientation.`);
     if (!has(SHAPES, b.shape) || !has(DOMAINS, b.domain)) throw new Error(`Block "${b.title}" has an unknown shape or family.`);
+    if (isObject(b.circuit)) {
+      b.circuit = checkSheet(b.circuit);
+      b.ports = circuitPorts(b.circuit);
+      if (!(b.scale >= .25 && b.scale <= 3)) delete b.scale;
+    } else {
+      delete b.circuit;
+    }
+    if (b.part && PARTS[b.part].ports) b.ports = partPorts(b).map(q => q.d);
     for (const q of list(b.ports)) {
       if (!has(PORT_KINDS, q.kind) || !has(SIDES, q.side) || !has(DIRECTIONS, q.dir)) {
         throw new Error(`Block "${b.title}" has a port with an unknown signal, side or direction.`);
@@ -785,6 +1042,7 @@ function checkContent(content) {
       w[end] = w[end].map(String);
     }
     const [from, to] = [w.a, w.b].map(end => ports.get(end.join("\n")));
+    if (!has(d, "arrow") && [w.a, w.b].some(end => out.blocks.find(b => b.id === end[0]).part)) w.arrow = "none";
     w.kind ??= wireKind(from, to);
     if (!has(WIRE_KINDS, w.kind)) throw new Error(`Connection "${w.id}" has an unknown type.`);
     if (!compatible(from, to)) throw new Error(`Connection "${w.id}" joins an optical and an electrical port.`);
@@ -797,6 +1055,22 @@ function checkContent(content) {
   return out;
 }
 
+/** Read a file: { project, active, tabs: [{ name, content }] }. A single diagram is one tab. */
+function checkFile(raw) {
+  if (!isObject(raw) || raw.format !== PROJECT) return { project: false, active: 0, tabs: [{ name: "", content: checkContent(raw) }] };
+  if ((raw.version || 0) > VERSION) throw new Error("This file was saved by a newer version of the program.");
+  if (!Array.isArray(raw.tabs) || !raw.tabs.length || !raw.tabs.every(isObject)) throw new Error("The project has no diagrams in it.");
+  const tabs = raw.tabs.map((tab, n) => {
+    const name = String(tab.name ?? "");
+    try {
+      return { name, content: checkContent({ format: FORMAT, ...tab.diagram }) };
+    } catch (error) {
+      throw new Error(`Diagram ${n + 1}${name && ` "${name}"`}: ${error.message}`);
+    }
+  });
+  return { project: true, active: Number.isInteger(raw.active) && tabs[raw.active] ? raw.active : 0, tabs };
+}
+
 function parseFile(text) {
   const fenced = text.match(/```\w*\s*([\s\S]*?)```/)?.[1];      // the answer of an AI agent may have words around the diagram
   for (const part of [text.replace(/^\uFEFF/, ""), fenced, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)]) {
@@ -806,7 +1080,7 @@ function parseFile(text) {
     } catch {
       continue;
     }
-    return checkContent(raw);
+    return checkFile(raw);
   }
   throw new Error("The file is damaged or is not a block diagram.");
 }
@@ -815,7 +1089,7 @@ const twoDigits = v => String(v).padStart(2, "0");
 const dateText = t => [t.getFullYear(), twoDigits(t.getMonth() + 1), twoDigits(t.getDate())].join("-");
 const timeText = t => [t.getHours(), t.getMinutes(), t.getSeconds()].map(twoDigits).join(":");
 
-function fileText(content) {
+function fileText(content, format = FORMAT) {
   const now = new Date();
-  return JSON.stringify({ format: FORMAT, version: VERSION, saved: dateText(now) + " " + timeText(now), ...content }, null, 1);
+  return JSON.stringify({ format, version: VERSION, saved: dateText(now) + " " + timeText(now), ...content }, null, 1);
 }

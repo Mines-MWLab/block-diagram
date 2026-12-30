@@ -9,7 +9,7 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--soft); }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#sheet:focus-visible { outline: none; }
+#sheet:focus, #sheet:focus-visible { outline: none; }
 h2 { font-size: 14px; margin: 0; }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
@@ -17,10 +17,22 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; pad
 #toolbar { display: flex; flex-wrap: wrap; gap: 4px; }
 #toolbar i { width: 1px; margin: 2px 4px; background: var(--line); }
 
+#tab-bar { display: flex; align-items: end; gap: 4px; padding: 5px 10px 0; border-bottom: 1px solid var(--line); }
+#tabs { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tab { flex: 0 0 auto; max-width: 240px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; cursor: pointer; user-select: none;
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--soft); }
+.tab:focus-visible { outline-offset: -2px; }
+.tab[aria-selected=true] { background: white; color: var(--ink); font-weight: 600; }
+.tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab input { width: 170px; padding: 0 4px; font-weight: 400; }
+.tab button, #new-tab { border: 0; background: none; padding: 0 6px; border-radius: 4px; }
+.tab button:hover, #new-tab:hover { background: var(--line); }
+#new-tab { font-size: 17px; margin-bottom: 2px; }
+
 main { flex: 1; min-height: 0; display: flex; }
 aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #palette { width: 270px; border-right: 1px solid var(--line); padding: 8px; gap: 8px; }
-#families { display: flex; gap: 3px; }
+#families { display: flex; flex-wrap: wrap; gap: 3px; }
 #families button { flex: auto; padding: 3px; font-size: 12px; }
 #library { flex: 1; overflow-y: auto; background: white; border: 1px solid var(--line); border-radius: 4px; position: relative; }
 #library h3 { margin: 0; padding: 4px 8px; font-size: 13px; position: sticky; top: 0; }
@@ -38,6 +50,11 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #sheet .port.quiet .dot { opacity: 0; }
 #sheet .port.quiet:hover .dot { opacity: 1; }
 #sheet.pan { cursor: grab; }
+#sheet .node .dot { opacity: 0; }
+#sheet .node:hover .dot { opacity: 1; }
+#overlay { pointer-events: none; }
+#trail { position: absolute; top: 8px; left: 8px; padding: 4px 10px; background: #FFFFFFE6; border: 1px solid var(--line); border-radius: 6px; }
+#trail button { border: 0; padding: 2px 4px; color: #1F5FA8; text-decoration: underline; background: none; }
 #hint { position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; font-size: 15px; color: var(--soft); pointer-events: none; }
 
 #properties { width: 330px; border-left: 1px solid var(--line); padding: 10px; overflow-y: auto; }
@@ -59,7 +76,7 @@ aside { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #glyph-list button:hover { background: var(--panel); }
 #glyph-list [aria-selected=true] { background: #FDF1DC; }
 #glyph-button svg, #glyph-list svg { flex: none; pointer-events: none; }
-#label-snap { display: flex; flex-direction: column; gap: 10px; }
+#label-snap, #circuit, #terminal, #looks, #port-editor { display: flex; flex-direction: column; gap: 10px; }
 #properties p { margin: 0; white-space: pre-line; }
 #ports { border-collapse: collapse; width: 100%; table-layout: fixed; }
 #ports th { text-align: left; font-weight: 400; color: var(--soft); }
@@ -81,4 +98,4 @@ dialog table { border-collapse: collapse; margin-bottom: 14px; }
 dialog th { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; font-weight: 600; white-space: nowrap; }
 dialog td { padding: 4px 0; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; }
-@media (max-width: 1000px) { #palette { width: 200px; } #properties { width: 250px; } #families { flex-wrap: wrap; } }
+@media (max-width: 1000px) { #palette { width: 200px; } #properties { width: 250px; } }

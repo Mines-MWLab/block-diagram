@@ -2,19 +2,40 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const EXT = ".bdg", MIME_NEW = "application/x-piclab-new-block", MIME_COPY = "application/x-piclab-blocks";
+const EXT = ".bdg", EXT_PROJECT = ".bdproj", MIME_TAB = "application/x-piclab-tab", MIME_NEW = "application/x-piclab-new-block", MIME_COPY = "application/x-piclab-blocks";
 const EMPTY = { title: "", description: "", blocks: [], wires: [] };
 const sheet = $("sheet"), stage = $("stage");
 
-let diagram = new Diagram(clone(EMPTY));
+const NO_FILE = { name: "", handle: null, stamp: null, saved: null };
+const BLANK = JSON.stringify(new Diagram(clone(EMPTY)).toData());
+
+// The tab in front lives in these variables, the others wait in `tabs` (see stow and activate).
+let diagram = new Diagram(clone(EMPTY));                       // the sheet on the screen: the diagram, or the circuit in one of its blocks
+let parents = [];                                              // the sheets around it, outermost first: { diagram, id of the block, view }
 let selection = new Set();                                     // ids of blocks and wires
 let view = { x: 0, y: 0, scale: 1 };                           // screen = sheet * scale + (x, y)
-let undoStack = [], redoStack = [], state = "", clean = "";    // snapshots of the diagram as text
-let file = { name: "", handle: null, stamp: null, saved: null };
+let undoStack = [], redoStack = [], state = BLANK, clean = BLANK;                      // snapshots of the whole diagram as text
+let file = NO_FILE;                                            // the .bdg file of this tab
+let tabs = [{ id: newId(), number: 1, name: "", title: "" }], active = 0;
+let project = { ...NO_FILE, clean: "" };                       // the file with all tabs in it
 let drag = null;                                               // what the mouse is doing: { move(event), end(event) }
 let typing = 0, spaceDown = false, clipboard = null;
 
-const snapshot = () => JSON.stringify(diagram.toData());
+/** The whole diagram as text. A circuit that is open goes back into its block first. */
+function snapshot() {
+  let inner = diagram;
+  for (const { diagram: outer, id } of [...parents].reverse()) {
+    const block = outer.blocks.get(id), sheet = inner.toSheet();
+    if (JSON.stringify(sheet) !== JSON.stringify(block.d.circuit)) {
+      block.setCircuit(clone(sheet));
+      const dropped = outer.fixWires(block);
+      if (dropped) say(`${dropped} connection(s) of the block removed because the terminal is gone or changed its signal`);
+    }
+    inner = outer;
+  }
+  return JSON.stringify(inner.toData());
+}
+const rootInfo = () => (parents[0]?.diagram || diagram).info;
 const modified = () => snapshot() !== clean;
 const selectedBlocks = () => [...selection].map(id => diagram.blocks.get(id)).filter(Boolean);
 /** The one selected block or wire, or null. */
@@ -68,9 +89,11 @@ function fit() {
 
 function updateTitle() {
   $("theme").value = diagram.info.theme || "standard";
-  const star = modified() ? "*" : "", name = file.name || "Untitled";
-  $("name").textContent = star + name;
-  $("name").title = name;
+  tabs[active].title = rootInfo().title.trim();
+  const star = modified() ? "*" : "", name = tabLabel(tabs[active]);
+  $("name").textContent = project.name ? (projectText() !== project.clean ? "*" : "") + project.name : star + (file.name || "Untitled");
+  $("name").title = project.name ? `Project ${project.name}` : file.name;
+  showTabs();
   document.title = `${star}${name} - Block Diagram`;
   const button = name_ => document.querySelector(`#toolbar [data-do=${name_}]`);
   button("undo").disabled = !undoStack.length && snapshot() === state;
@@ -91,6 +114,7 @@ function commit() {
     undoStack.splice(0, undoStack.length - 200);
     redoStack = [];
     state = now;
+    keep();
   }
   updateTitle();
 }
@@ -104,28 +128,400 @@ function commitSoon() {
 
 function step(source, target) {
   if (!source.length || drag) return;
+  const depth = parents.length;
   target.push(state);
   state = source.pop();
-  diagram = new Diagram(JSON.parse(state));
+  show(JSON.parse(state), path());
+  if (parents.length < depth) fit();
   selection = new Set([...selection].filter(id => diagram.blocks.has(id) || diagram.wires.has(id)));
   render();
   showSelection();
   updateTitle();
+  keep();
 }
 
-function reset(content, newFile = { name: "", handle: null, stamp: null, saved: null }) {
+// ---------------------------------------------------------------- circuits inside blocks
+
+const path = () => parents.map(({ id, view: v }) => ({ id, view: v }));
+
+/** Make this the open diagram, and go into the circuits of these blocks: [{ id, view }]. Draws nothing yet. */
+function show(content, into = []) {
+  diagram = new Diagram(content);
+  parents = [];
+  for (const { id, view: v } of into) {
+    const circuit = diagram.blocks.get(id)?.d.circuit;
+    if (!circuit) break;
+    parents.push({ diagram, id, view: v });
+    diagram = new Diagram({ title: "", description: "", theme: diagram.info.theme, ...clone(circuit) });
+  }
+}
+
+function showTrail() {
+  $("trail").hidden = !parents.length;
+  $("trail").innerHTML = ["Main sheet", ...parents.map(p => blockName(p.diagram.blocks.get(p.id)))].map((name, n) =>
+    (n < parents.length ? `<button data-level="${n}">${esc(name)}</button>` : `<strong>${esc(name)}</strong>`)).join(" › ");
+}
+$("trail").addEventListener("click", event => { if (event.target.dataset.level) leaveTo(Number(event.target.dataset.level)); });
+
+/** Open the circuit in a block on the sheet. */
+function editCircuit(block = single()) {
+  if (!block?.d.circuit) return;
+  commit();
+  const same = !modified();
+  show(JSON.parse(state), [...path(), { id: block.d.id, view }]);
+  state = snapshot();                                          // labels that are kept beside a part may have found their place now
+  if (same) clean = state;
+  select([]);
+  fit();
+}
+
+/** Back to the sheet around the open circuit, 0 is the diagram itself. */
+function leaveTo(level) {
+  commit();
+  const { diagram: outer, id, view: v } = parents[level];
+  diagram = outer;
+  parents.length = level;
+  select([id]);
+  if (v) {
+    view = v;
+    placeView();
+  } else {
+    fit();
+  }
+}
+
+/** Move the selected blocks into a new block. Lines that leave the selection become its inputs and outputs. */
+function makeBlock() {
+  const ids = new Set(selectedBlocks().map(b => b.d.id));
+  for (const b of diagram.blocks.values()) if (ids.has(b.d.follow)) ids.add(b.d.id);
+  const chosen = [...ids].map(id => diagram.blocks.get(id));
+  if (!chosen.some(b => !Diagram.isLabel(b))) return;
+  commit();
+  const [l, t, r, b] = chosen.map(e => e.box()).reduce(unite), blocks = clone(chosen.map(e => e.d)), wires = [], ends = new Map();
+  const outer = { ...newCircuitBlock("Circuit block"), id: newId(), x: snap((l + r) / 2), y: snap((t + b) / 2) };
+  const names = new Set(blocks.filter(d => d.part === "terminal").map(d => d.title)), taken = new Set();
+  for (const w of diagram.wires.values()) {
+    const inside = ["a", "b"].filter(end => ids.has(w.d[end][0]));
+    if (inside.length === 2) wires.push(clone(w.d));
+    if (inside.length !== 1) continue;
+    const [end] = inside, [mine, other] = end === "a" ? w.ends() : w.ends().reverse(), key = w.d[end].join("\n");
+    if (mine.block.d.part === "terminal") ends.set(key, mine.block.d.id);
+    if (!ends.has(key)) {
+      const x = mine.block.d.x + mine.x, y = mine.block.d.y + mine.y, u = other.block.d.x + other.x, v = other.block.d.y + other.y;
+      const side = u < l ? "L" : u > r ? "R" : v < t ? "T" : v > b ? "B" : mine.d.side, across = "LR".includes(side);
+      const at = { L: [l - 60, y], R: [r + 60, y], T: [x, t - 60], B: [x, b + 60] }[side].map(e => snap(e));
+      while (taken.has(at.join())) at[across ? 1 : 0] += 30;
+      taken.add(at.join());
+      const dir = w.d.arrow === "forward" ? (end === "a" ? "in" : "out") : w.d.arrow === "back" ? (end === "a" ? "out" : "in") : "io";
+      const word = mine.d.name || { in: "out", out: "in", io: "" }[dir];
+      let title = word;
+      for (let n = 2; title && names.has(title); n++) title = word + n;
+      names.add(title);
+      const terminal = { ...newCircuitBlock("Input terminal"), id: newId(), type: dir === "in" ? "Output terminal" : "Input terminal", title,
+        x: at[0], y: at[1], mirror: side === "R", angle: { T: 90, B: 270 }[side] || 0, ports: [{ kind: mine.d.kind, dir }] };
+      terminal.ports = partPorts(terminal).map(q => q.d);
+      blocks.push(terminal);
+      wires.push({ id: newId(), a: [...w.d[end]], b: [terminal.id, "p1"], kind: wireKind(mine.d.kind, mine.d.kind), arrow: "none", note: "", via: [] });
+      ends.set(key, terminal.id);
+    }
+    w.d[end] = [outer.id, ends.get(key)];
+    w.d.via = [];
+  }
+  outer.circuit = { blocks, wires };
+  outer.ports = circuitPorts(outer.circuit);
+  const block = new Block(outer);
+  diagram.blocks.set(outer.id, block);
+  diagram.remove(ids);
+  diagram.fixWires(block);
+  select([outer.id]);
+  commit();
+  say("The selection is now inside a block. Double-click it to change the circuit.");
+}
+
+// ---------------------------------------------------------------- tabs
+
+/** The data of a tab, also if it is the one in front. */
+const latest = tab => (tab === tabs[active] ? { ...tab, file, state, clean, view, path: path() } : tab);
+const isBlank = tab => {
+  const t = latest(tab);
+  return t.state === BLANK && t.clean === BLANK && !t.file.name && !t.name;
+};
+const tabLabel = tab => tab.name || latest(tab).file.name.replace(/\.(bdg|json)$/i, "") || tab.title || `Diagram ${tab.number}`;
+const projectText = () => JSON.stringify(tabs.map(tab => [tabLabel(tab), latest(tab).state]));
+
+function showTabs() {
+  const html = tabs.map((tab, n) => {
+    const { state: now, clean: then } = latest(tab), star = (n === active ? modified() : now !== then) ? "*" : "", name = esc(tabLabel(tab));
+    return `<div class="tab" role="tab" tabindex="0" draggable="true" data-tab="${n}" aria-selected="${n === active}" `
+      + `title="${name}\nDouble-click to rename, drag to move"><span>${star}${name}</span><button data-close tabindex="-1" aria-label="Close ${name}">×</button></div>`;
+  }).join("");
+  if ($("tabs").dataset.html === html) return;
+  $("tabs").dataset.html = html;
+  $("tabs").innerHTML = html;
+  $("tabs").children[active].scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/** Put the tab in front away, before another one is shown. */
+function stow() {
+  commit();
+  Object.assign(tabs[active], { file, state, clean, undoStack, redoStack, view, path: path() });
+}
+
+function activate(n) {
   clearTimeout(typing);
   typing = 0;
-  diagram = new Diagram(clone(content));
+  active = n;
+  ({ file, state, clean, undoStack, redoStack } = tabs[n]);
+  const { view: v, path: into } = tabs[n];
+  show(JSON.parse(state), into);
   selection = new Set();
-  file = newFile;
-  undoStack = [];
-  redoStack = [];
-  state = clean = snapshot();
   render();
   showSelection();
+  if (v) {
+    view = v;
+    placeView();
+  } else {
+    fit();
+  }
   updateTitle();
-  fit();
+  keep();
+}
+
+function goTo(n) {
+  if (n === active || drag) return;
+  stow();
+  activate(n);
+}
+
+/** A tab for this diagram, not shown yet. unsaved: it is not in any file. */
+function makeTab(content, { name = "", from = NO_FILE, unsaved = false } = {}) {
+  let number = 1;
+  while (tabs.some(tab => tab.number === number)) number++;
+  const now = JSON.stringify(new Diagram(clone(content)).toData());
+  return { id: newId(), number, name, title: content.title.trim(), file: from, state: now, clean: unsaved ? "" : now, undoStack: [], redoStack: [],
+    view: null, path: [] };
+}
+
+/** Open a diagram in a new tab, or in the tab in front if that one is still untouched. */
+function addTab(content, more) {
+  stow();
+  const tab = makeTab(content, more), reuse = isBlank(tabs[active]);
+  if (reuse) tab.number = tabs[active].number;
+  tabs.splice(reuse ? active : active + 1, reuse ? 1 : 0, tab);
+  if (tab.file.handle) keepHandle(tab.id, tab.file.handle);
+  activate(tabs.indexOf(tab));
+}
+
+async function closeTab(n) {
+  if (drag) return;
+  goTo(n);
+  commit();
+  const name = tabLabel(tabs[n]);
+  if (modified()) {
+    const answer = await ask(`Save the changes to "${name}" before closing the tab?`, { save: "Save", discard: "Close without saving", cancel: "Cancel" });
+    if (answer !== "discard" && !(answer === "save" && await saveTab())) return;
+  } else if (project.name && !file.name && state !== BLANK
+    && await ask(`Close "${name}"? It is then no longer part of the project.`, { close: "Close", cancel: "Cancel" }) !== "close") {
+    return;
+  }
+  stow();
+  const [gone] = tabs.splice(active, 1);
+  dropHandle(gone.id);
+  if (!tabs.length) {
+    project = { ...NO_FILE, clean: "" };
+    tabs.push(makeTab(EMPTY));
+  }
+  activate(Math.min(n, tabs.length - 1));
+}
+
+function renameTab(n) {
+  const tab = tabs[n], box = document.createElement("input"), label = $("tabs").children[n].firstElementChild;
+  box.value = tabLabel(tab);
+  box.setAttribute("aria-label", "Name of the tab");
+  label.replaceWith(box);
+  box.parentElement.draggable = false;
+  box.select();
+  const finish = keepIt => {
+    box.onblur = null;
+    if (keepIt && box.value.trim() !== tabLabel(tab)) tab.name = box.value.trim();
+    $("tabs").dataset.html = "";
+    updateTitle();
+    keep();
+  };
+  box.onblur = () => finish(true);
+  box.onkeydown = event => {
+    event.stopPropagation();
+    if (event.key === "Enter" || event.key === "Escape") finish(event.key === "Enter");
+  };
+}
+
+$("tabs").addEventListener("click", event => {
+  const tab = event.target.closest("[data-tab]");
+  if (!tab || event.target.matches("input")) return;
+  if (event.target.matches("[data-close]")) closeTab(Number(tab.dataset.tab));
+  else goTo(Number(tab.dataset.tab));
+});
+$("tabs").addEventListener("auxclick", event => {              // middle button, as in the browser
+  const tab = event.target.closest("[data-tab]");
+  if (tab && event.button === 1) closeTab(Number(tab.dataset.tab));
+});
+$("tabs").addEventListener("dblclick", event => {
+  const tab = event.target.closest("[data-tab]");
+  if (tab && !event.target.matches("input, [data-close]")) renameTab(Number(tab.dataset.tab));
+});
+$("tabs").addEventListener("keydown", event => {
+  const tab = event.target.closest("[data-tab]");
+  if (!tab || event.target !== tab || !["Enter", " ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const n = Number(tab.dataset.tab) + ({ ArrowLeft: -1, ArrowRight: 1 }[event.key] || 0);
+  if (tabs[n]) goTo(n);
+  $("tabs").children[active].focus();
+});
+$("tabs").addEventListener("dragstart", event => {
+  event.dataTransfer.setData(MIME_TAB, event.target.dataset.tab);
+  event.dataTransfer.effectAllowed = "move";
+});
+$("tabs").addEventListener("dragover", event => { if (event.dataTransfer.types.includes(MIME_TAB)) event.preventDefault(); });
+$("tabs").addEventListener("drop", event => {
+  const from = event.dataTransfer.getData(MIME_TAB), over = event.target.closest("[data-tab]");
+  if (from === "") return;
+  event.preventDefault();
+  const front = tabs[active], [moved] = tabs.splice(Number(from), 1);
+  tabs.splice(over ? Number(over.dataset.tab) : tabs.length, 0, moved);
+  active = tabs.indexOf(front);
+  updateTitle();
+  keep();
+});
+$("new-tab").addEventListener("click", () => COMMANDS.new());
+
+// ---------------------------------------------------------------- keeping the work in the browser
+
+// Every window has a session: its tabs, in localStorage after every change. A lock shows which sessions are open in a window
+// right now. Links to files on the disk can only be kept in IndexedDB.
+const STORE = "block-diagram:session:";
+let session = "", kept = true;
+
+function keep() {
+  if (!session) return;
+  const less = ({ name, stamp, saved }) => ({ name, stamp, saved: saved && saved.getTime() });
+  const data = { id: session, time: Date.now(), active, project: { ...less(project), modified: projectText() !== project.clean },
+    tabs: tabs.map(latest).map(({ id, number, name, title, file: f, state: s, clean: c, view: v, path: p }) =>
+      ({ id, number, name, title, file: less(f), state: s, modified: s !== c, view: v, path: p })) };
+  try {
+    if (tabs.every(isBlank) && !project.name) localStorage.removeItem(STORE + session);
+    else localStorage.setItem(STORE + session, JSON.stringify(data));
+    kept = true;
+  } catch {
+    if (kept) say("This browser cannot keep your work. Save it to a file before you close the page.");
+    kept = false;
+  }
+}
+
+/** Runs one request on the table of file links; undefined if the browser has none. */
+function handleTable(mode, use) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("block-diagram", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("handles");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result, action = db.transaction("handles", mode), wanted = use(action.objectStore("handles"));
+      action.oncomplete = () => {
+        db.close();
+        resolve(wanted?.result);
+      };
+      action.onerror = action.onabort = () => {
+        db.close();
+        reject(action.error);
+      };
+    };
+  }).catch(() => undefined);
+}
+const keepHandle = (id, handle) => handleTable("readwrite", table => table.put(handle, id));
+const dropHandle = id => handleTable("readwrite", table => table.delete(id));
+
+/** Take a session for this window. False if another window has it. */
+const claim = (id, wait = 0) => new Promise(resolve => {
+  if (!navigator.locks) return resolve(true);
+  const how = wait ? { signal: AbortSignal.timeout(wait) } : { ifAvailable: true };
+  return navigator.locks.request(STORE + id, how, lock => {
+    resolve(Boolean(lock));
+    return lock && new Promise(() => {});                      // held until the window closes
+  }).catch(() => resolve(false));
+});
+
+/** Bring back the tabs of the last time. */
+async function restore() {
+  const read = id => {
+    try {
+      const data = JSON.parse(localStorage.getItem(STORE + id));
+      return Array.isArray(data?.tabs) && data.tabs.length ? data : null;
+    } catch {
+      return null;
+    }
+  };
+  const mine = sessionStorage.getItem(STORE);                  // set if this window was reloaded or brought back by the browser
+  let saved = mine && read(mine), id = "";
+  if (mine && await claim(mine, 1500)) id = mine;
+  if (!saved && !id) {
+    const others = Object.keys(localStorage).filter(key => key.startsWith(STORE)).map(key => key.slice(STORE.length))
+      .map(key => [key, read(key)]).filter(e => e[1]).sort((a, b) => b[1].time - a[1].time);
+    for (const [key, data] of others) {
+      if (!await claim(key)) continue;
+      if (!saved) {
+        [id, saved] = [key, data];
+      } else {                                                 // an older window: only what is not in any file
+        saved.tabs.push(...data.tabs.filter(tab => tab.modified));
+        localStorage.removeItem(STORE + key);
+      }
+    }
+  }
+  if (!id) {
+    id = newId();
+    await claim(id);
+  }
+  sessionStorage.setItem(STORE, id);
+  if (saved) await bringBack({ ...saved, id: saved.id || id });
+  session = id;
+  keep();
+  const known = new Set(Object.keys(localStorage).filter(key => key.startsWith(STORE)).flatMap(key =>
+    ["project:" + key.slice(STORE.length), ...(read(key.slice(STORE.length))?.tabs || []).map(tab => tab.id)]));
+  for (const key of await handleTable("readonly", table => table.getAllKeys()) || []) if (!known.has(key)) dropHandle(key);
+}
+
+async function bringBack(saved) {
+  const full = async (f, key) => ({ name: String(f?.name || ""), stamp: f?.stamp ?? null, saved: f?.saved ? new Date(f.saved) : null,
+    handle: (f?.name && await handleTable("readonly", table => table.get(key))) || null });
+  const back = [];
+  for (const tab of saved.tabs) {
+    try {
+      checkContent({ format: FORMAT, version: VERSION, ...JSON.parse(tab.state) });
+    } catch {                                                  // should not happen: put it aside instead of losing it
+      localStorage.setItem("block-diagram:unreadable:" + tab.id, tab.state);
+      say(`"${tab.name || tab.title || "One diagram"}" could not be brought back.`);
+      continue;
+    }
+    back.push({ ...tab, name: tab.name || "", title: tab.title || "", file: await full(tab.file, tab.id), clean: tab.modified ? "" : tab.state,
+      undoStack: [], redoStack: [], path: tab.path || [] });
+  }
+  if (!back.length) return;
+  if (!isBlank(tabs[active])) {                                // the user was faster
+    stow();
+    back.push(...tabs);
+  }
+  const front = Math.min(saved.active || 0, back.length - 1);
+  tabs = back;
+  project = { ...await full(saved.project, "project:" + saved.id), clean: "" };
+  activate(front);
+  if (!saved.project?.modified) project.clean = projectText();
+  updateTitle();
+}
+
+for (const [target, name] of [[window, "pagehide"], [document, "visibilitychange"]]) {
+  target.addEventListener(name, () => {
+    if (typing) commit();
+    if (!drag) keep();                                         // also where the user was looking
+  });
 }
 
 // ---------------------------------------------------------------- editing
@@ -140,9 +536,16 @@ function select(ids) {
 
 function addComponent(family, name, x, y) {
   commit();
-  const block = new Block({ ...newBlock(family, name), x: snap(x), y: snap(y), id: newId() });
-  diagram.blocks.set(block.d.id, block);
-  diagram.routeAll();
+  const data = newBlock(family, name), line = data.part === "node" && diagram.wireAt(x, y, 12);
+  let block;
+  if (line) {
+    block = diagram.splitWire(...line);
+  } else {
+    if (data.part) data.title = diagram.freshTitle(data);
+    block = new Block({ ...data, x: snap(x), y: snap(y), id: newId() });
+    diagram.blocks.set(block.d.id, block);
+    diagram.routeAll();
+  }
   select([block.d.id]);
   commit();
   return block;
@@ -152,7 +555,7 @@ function addComponent(family, name, x, y) {
 function addNext(family, name) {
   const chosen = selectedBlocks();
   let x = (stage.clientWidth / 2 - view.x) / view.scale, y = (stage.clientHeight / 2 - view.y) / view.scale;
-  if (chosen.length === 1 && chosen[0].d.shape !== "frame") [x, y] = [chosen[0].d.x + chosen[0].w / 2 + 120, chosen[0].d.y];
+  if (chosen.length === 1 && chosen[0].d.shape !== "frame") [x, y] = [chosen[0].d.x + chosen[0].w / 2 + (family === "circuit" ? 80 : 120), chosen[0].d.y];
   while (diagram.obstacles().some(b => inBox(grow(b.box(), 6), x, y))) y += 100;
   const [l, t, r, b] = grow(addComponent(family, name, x, y).box(), 40).map(v => v * view.scale);
   const shift = (low, high, at, size) => (low + at < 0 ? -low : high + at > size ? size - high : at);
@@ -220,9 +623,9 @@ function releaseLabels() {
 
 function setTheme(name) {
   commit();
-  const data = diagram.toData();
+  const data = JSON.parse(state);
   delete data.theme;
-  diagram = new Diagram(name === "standard" ? data : { ...data, theme: name });
+  show(name === "standard" ? data : { ...data, theme: name }, path());
   render();
   showSelection();
   commit();
@@ -243,6 +646,10 @@ function insert(data) {
   while (data.blocks.some(d => taken.has((d.x + shift) + "," + (d.y + shift)))) shift += 40;
   for (const d of data.blocks) {
     const block = new Block({ ...d, id: ids.get(d.id), x: d.x + shift, y: d.y + shift });
+    if (d.part && d.title) {
+      block.d.title = diagram.freshTitle(d);
+      block.rebuild();
+    }
     if (ids.has(d.follow)) block.d.follow = ids.get(d.follow);
     else delete block.d.follow;
     diagram.blocks.set(block.d.id, block);
@@ -343,8 +750,13 @@ function startResize(block) {
   return {
     move(e) {
       const [u, v] = toSheet(e);
-      block.d.w = Math.max(40, snap(u - left, 20));
-      block.d.h = Math.max(20, snap(v - top, 20));
+      if (block.look === "circuit") {                          // the size follows from the circuit: change its scale
+        const { natural, pad } = block.frame, scale = (u - left - pad) / Math.max(natural, 40);
+        block.d.scale = Math.min(3, Math.max(.25, Math.round(scale * 20) / 20));
+      } else {
+        block.d.w = Math.max(40, snap(u - left, 20));
+        block.d.h = Math.max(20, snap(v - top, 20));
+      }
       block.rebuild();
       block.d.x = Math.round(left + block.w / 2);
       block.d.y = Math.round(top + block.h / 2);
@@ -387,22 +799,29 @@ function startWire(port) {
   const findTarget = (u, v) => {
     const distance = q => Math.abs(at(q)[0] - u) + Math.abs(at(q)[1] - v);
     const nearest = list => list.reduce((p, q) => (!p || distance(q) < distance(p) ? q : p), null);
-    const ports = [...diagram.blocks.values()].filter(b => b !== port.block).flatMap(b => [...b.ports.values()]);
-    return nearest(ports.filter(q => distance(q) < 16)) || nearest(ports.filter(q => inBox(q.block.box(), u, v)
+    const own = port.block, ports = [...diagram.blocks.values()].filter(b => b !== own || (own.d.part && own.d.part !== "node"))
+      .flatMap(b => [...b.ports.values()]).filter(q => q !== port);
+    return nearest(ports.filter(q => distance(q) < 16)) || nearest(ports.filter(q => q.block !== own && inBox(q.block.box(), u, v)
       && !diagram.portUsed(q) && compatible(port.d.kind, q.d.kind)));
   };
+  /** Without a port under the cursor: the line of a circuit there. The connection then ends on a new node in that line. */
+  const findLine = (u, v) => (port.d.kind === "opt" ? null : diagram.wireAt(u, v));
   return {
     move(e) {
       let [u, v] = toSheet(e);
-      const target = findTarget(u, v);
+      const target = findTarget(u, v), line = !target && findLine(u, v);
       if (target) [u, v] = at(target);
+      if (line) [, u, v] = line;
       $("overlay").innerHTML = `<path d="M${x} ${y}L${u} ${v}" stroke="${colour}" stroke-width="1.8" stroke-dasharray="7 4"/>`
-        + (target ? `<circle cx="${u}" cy="${v}" r="7" fill="${PORT_COLOUR[target.d.kind]}"/>` : "");
+        + (target ? `<circle cx="${u}" cy="${v}" r="7" fill="${PORT_COLOUR[target.d.kind]}"/>`
+          : line ? `<circle cx="${u}" cy="${v}" r="5" fill="${colour}"/>` : "");
     },
     end(e) {
-      const target = findTarget(...toSheet(e));
-      if (!target) return;
+      let target = findTarget(...toSheet(e));
+      const line = !target && findLine(...toSheet(e));
+      if (!target && !line) return;
       commit();
+      if (line) target = diagram.splitWire(...line).ports.get("p1");
       const [wire, message] = diagram.connect(port, target);
       if (message) say(message);
       if (wire) select([wire.d.id]);
@@ -420,6 +839,8 @@ function doubleClick(event) {
   if (n >= 0) {
     item.d.via.splice(n, 1);
     finishChange();
+  } else if (item instanceof Block && item.d.circuit) {
+    editCircuit(item);
   } else if (item) {
     if (!selection.has(item.d.id) || selection.size > 1) select([item.d.id]);
     focusNote();
@@ -475,10 +896,10 @@ function glyphIcon(name, domain) {
 }
 
 for (const [family, entries] of Object.entries(LIBRARY)) {
-  const [label, fill, edge] = DOMAINS[family], section = document.createElement("section");
+  const [label, fill, edge] = FAMILIES[family], section = document.createElement("section");
   section.innerHTML = `<h3 style="background:${fill};color:${edge}">${label}</h3>` + entries.map(([name, glyph]) =>
     `<div draggable="true" data-name="${esc(name)}" title="Drag onto the sheet, or double-click">`
-    + `${glyphIcon(glyph, GENERIC_DOMAIN[name] || family)}${esc(name)}</div>`).join("");
+    + `${family === "circuit" ? circuitIcon(name) : glyphIcon(glyph, GENERIC_DOMAIN[name] || family)}${esc(name)}</div>`).join("");
   section.addEventListener("dragstart", event => {
     event.dataTransfer.setData(MIME_NEW, family + "|" + event.target.dataset.name);
     event.dataTransfer.effectAllowed = "copy";
@@ -523,16 +944,16 @@ document.addEventListener("dragover", event => {
   }
 });
 document.addEventListener("drop", async event => {
-  const key = event.dataTransfer.getData(MIME_NEW), dropped = [...event.dataTransfer.items].find(i => i.kind === "file");
-  if (!key && !dropped) return;
+  const key = event.dataTransfer.getData(MIME_NEW), dropped = [...event.dataTransfer.items].filter(i => i.kind === "file");
+  if (!key && !dropped.length) return;
   event.preventDefault();
   if (key) {
     addComponent(...key.split("|"), ...toSheet(event));
     sheet.focus();
     return;
   }
-  const picked = dropped.getAsFile(), handle = dropped.getAsFileSystemHandle?.();  // both only work during the event
-  if (picked) openFile(picked, await handle);
+  const picked = dropped.map(i => [i.getAsFile(), i.getAsFileSystemHandle?.()]);                    // both only work during the event
+  for (const [one, handle] of picked) if (one) await openFile(one, await handle);
 });
 
 // ---------------------------------------------------------------- properties panel
@@ -546,6 +967,8 @@ $("block-place").innerHTML = options({ "": "Where it is now", ...PLACES });
 $("wire-colour").innerHTML = options({ "": "Automatic", "#000000": "Black", "#D0312D": "Red", "#2F6EBA": "Blue", "#557A2B": "Green",
   "#D9730D": "Orange", "#7A3E9D": "Purple", "#8C8C8C": "Grey" });
 $("theme").innerHTML = Object.entries(THEMES).map(([key, t]) => `<option value="${key}">${t.label}</option>`).join("");
+$("terminal-kind").innerHTML = options(PORT_KINDS);
+$("terminal-dir").innerHTML = options({ in: "Input", out: "Output", io: "Input and output" });
 $("wire-arrow").innerHTML = options({ forward: "Arrow at the end", back: "Arrow at the start", both: "Both ends", none: "No arrow" });
 
 /** Set text only when it differs, so the cursor stays where the user is typing. */
@@ -556,7 +979,7 @@ function fill(field, text) {
 /** Small picture of a symbol as it would look on this block, in the theme of the diagram. "" is no symbol. */
 function glyphThumbnail(block, name) {
   if (!lineTheme()) return name ? glyphIcon(name, block.d.domain) : '<svg width="44" height="30"></svg>';
-  const sample = new Block({ ...block.d, glyph: name, shape: "rect", title: "", note: "", w: 80, h: 60, angle: 0, mirror: false,
+  const sample = new Block({ ...block.d, part: "", circuit: null, glyph: name, shape: "rect", title: "", note: "", w: 80, h: 60, angle: 0, mirror: false,
     ports: block.d.ports.map(q => ({ ...q, name: "" })) });
   const art = sample.look ? sample.lineSymbol() : sample.outline(`fill="white" stroke="${INK_LINE}" stroke-width="1.5"`);
   const w = Math.max(sample.w + 4, (sample.h + 4) * 44 / 30), h = w * 30 / 44;
@@ -604,17 +1027,37 @@ function showSnapping(label) {
   $("block-place").disabled = !follow;
 }
 
+/** Which fields the panel has for this block: circuit parts and circuits have their own. */
+function showFields(block) {
+  const { d } = block, part = Boolean(d.part && PARTS[d.part].ports), circuit = Boolean(d.circuit);
+  $("title-label").textContent = part ? "Name" : "Title";
+  $("note-label").textContent = part ? "Value" : "Note";
+  $("block-note").placeholder = part ? "10 kΩ, 100 nF, 9 V, part number ..." : "Make and model, settings, serial number ...";
+  $("family-row").hidden = part;
+  $("looks").hidden = part || block.look === "circuit";
+  $("port-editor").hidden = part || circuit;
+  $("circuit").hidden = !circuit;
+  $("terminal").hidden = d.part !== "terminal";
+  $("circuit-show").checked = d.show_circuit !== false;
+  if (d.part === "terminal") {
+    $("terminal-kind").value = d.ports[0].kind;
+    $("terminal-dir").value = OTHER_WAY[d.ports[0].dir];
+  }
+}
+
 function showSelection() {
   closeGlyphs();
+  showTrail();
   const item = single();
-  const page = !selection.size ? "diagram" : item instanceof Block ? "block" : item instanceof Wire ? "wire" : "many";
-  for (const name of ["diagram", "block", "wire", "many"]) $("page-" + name).hidden = name !== page;
+  const page = !selection.size ? (parents.length ? "circuit" : "diagram") : item instanceof Block ? "block" : item instanceof Wire ? "wire" : "many";
+  for (const name of ["diagram", "circuit", "block", "wire", "many"]) $("page-" + name).hidden = name !== page;
   if (page === "diagram") {
     fill($("info-title"), diagram.info.title);
     fill($("info-text"), diagram.info.description);
   } else if (page === "many") {
     $("many-count").textContent = `${selection.size} items selected`;
     $("snap-labels").hidden = !canSnapMany();
+    $("make-block").hidden = !selectedBlocks().some(b => !Diagram.isLabel(b));
   } else if (page === "block") {
     const d = item.d;
     $("block-type").textContent = d.type;
@@ -627,7 +1070,8 @@ function showSelection() {
     showGlyph(item);
     showPorts(d.ports);
     showSnapping(item);
-  } else {
+    showFields(item);
+  } else if (page === "wire") {
     const [a, b] = item.ends(), name = q => q.block.d.title.replace(/\n/g, " ") + (q.d.name ? ` (${q.d.name})` : "");
     $("wire-ends").textContent = `From: ${name(a)}\nTo: ${name(b)}`;
     fill($("wire-note"), item.d.note);
@@ -672,6 +1116,7 @@ function blockChanged() {
   render();
   showGlyph(block);
   showSnapping(block);
+  showFields(block);
   commit();
 }
 
@@ -737,6 +1182,20 @@ $("block-place").addEventListener("change", () => {
   finishChange();
 });
 $("snap-labels").addEventListener("click", snapLabels);
+$("make-block").addEventListener("click", makeBlock);
+$("edit-circuit").addEventListener("click", () => editCircuit());
+$("leave-circuit").addEventListener("click", () => leaveTo(parents.length - 1));
+$("circuit-show").addEventListener("change", () => {
+  if ($("circuit-show").checked) delete single().d.show_circuit;
+  else single().d.show_circuit = false;
+  blockChanged();
+});
+for (const id of ["terminal-kind", "terminal-dir"]) {
+  $(id).addEventListener("change", () => {
+    Object.assign(single().d.ports[0], { kind: $("terminal-kind").value, dir: OTHER_WAY[$("terminal-dir").value] });
+    blockChanged();
+  });
+}
 $("theme").addEventListener("change", () => {
   setTheme($("theme").value);
   sheet.focus();
@@ -801,25 +1260,69 @@ function ask(text, buttons) {
   });
 }
 
-/** Offer to save unsaved work. False means the user wants to stay. */
-async function mayDiscard() {
-  commit();
-  if (!modified()) return true;
-  const answer = await ask("Save the changes to this diagram?", { save: "Save", discard: "Discard", cancel: "Cancel" });
-  return answer === "save" ? save() : answer === "discard";
-}
-
 async function openFile(picked, handle = null) {
-  if (!await mayDiscard()) return;
   try {
-    const content = parseFile(await picked.text());
-    reset(content, { name: picked.name, handle, stamp: picked.lastModified, saved: new Date(picked.lastModified) });
+    const read = parseFile(await picked.text()), from = { name: picked.name, handle, stamp: picked.lastModified, saved: new Date(picked.lastModified) };
+    if (read.project) await openProject(read, from);
+    else if (!await openAgain(read.tabs[0].content, from)) addTab(read.tabs[0].content, { from });
   } catch (error) {
     await ask(`Could not open ${picked.name}\n\n${error.message}`, { ok: "OK" });
   }
 }
 
-const PICKER = { id: "bdg", types: [{ description: "Block diagrams", accept: { "application/json": [EXT, ".json"] } }] };
+/** If the file is open already, go to its tab instead of opening it twice. */
+async function openAgain(content, from) {
+  let n = -1;
+  for (const [k, tab] of tabs.entries()) {
+    const { handle } = latest(tab).file;
+    if (n < 0 && handle && from.handle && await handle.isSameEntry(from.handle).catch(() => false)) n = k;
+  }
+  if (n < 0) return false;
+  goTo(n);
+  if (modified() && await ask(`${from.name} is open already, with changes that are not saved.`,
+    { keep: "Go to that tab", load: "Load the file again" }) !== "load") return true;
+  stow();
+  tabs[n] = { ...makeTab(content, { from }), id: tabs[n].id, number: tabs[n].number, name: tabs[n].name };
+  activate(n);
+  return true;
+}
+
+/** The tabs of a project, instead of the ones that are open or next to them. */
+async function openProject(read, from) {
+  const several = `${read.tabs.length} diagram${read.tabs.length === 1 ? "" : "s"}`;
+  let answer = "replace";
+  if (!tabs.every(isBlank)) {
+    commit();
+    const loose = tabs.filter((tab, n) => (n === active ? modified() : tab.state !== tab.clean)).length;
+    answer = await ask(`Open the project ${from.name || "from the clipboard"} (${several})?\n\n` + (loose
+      ? `${loose} of the open tabs ${loose === 1 ? "has" : "have"} changes that are not in any file. They are lost if you close the tabs.`
+      : "The open tabs have no unsaved changes."), { add: "Add to the open tabs", replace: "Close the open tabs", cancel: "Cancel" });
+  }
+  if (answer !== "add" && answer !== "replace") return;
+  stow();
+  const old = tabs, unsaved = !from.name;
+  if (answer === "replace") tabs = [];
+  const fresh = [];
+  for (const { name, content } of read.tabs) {
+    fresh.push(makeTab(content, { name, unsaved: unsaved || answer === "add" }));
+    tabs = [...tabs, fresh[fresh.length - 1]];
+  }
+  if (answer === "replace") {
+    for (const tab of old) dropHandle(tab.id);
+    active = read.active;
+    project = { ...from, clean: "" };
+    activate(read.active);
+    project.clean = projectText();
+    keepProjectHandle();
+    updateTitle();
+    keep();
+  } else {
+    activate(tabs.indexOf(fresh[read.active]));
+  }
+}
+const keepProjectHandle = () => project.handle && keepHandle("project:" + session, project.handle);
+
+const PICKER = { id: "bdg", types: [{ description: "Block diagrams and projects", accept: { "application/json": [EXT, EXT_PROJECT, ".json"] } }] };
 /** Runs a file picker; null if the user closed it. */
 const pickFile = promise => promise.catch(error => {
   if (error.name === "AbortError") return null;
@@ -832,10 +1335,10 @@ async function open() {
     $("file").click();
     return;
   }
-  const picked = await pickFile(window.showOpenFilePicker(PICKER));
-  if (picked) openFile(await picked[0].getFile(), picked[0]);
+  const picked = await pickFile(window.showOpenFilePicker({ ...PICKER, multiple: true }));
+  for (const handle of picked || []) await openFile(await handle.getFile(), handle);
 }
-$("file").addEventListener("change", () => { if ($("file").files[0]) openFile($("file").files[0]); });
+$("file").addEventListener("change", async () => { for (const picked of [...$("file").files]) await openFile(picked); });
 
 function download(blob, name) {
   const link = document.createElement("a");
@@ -845,53 +1348,88 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
-async function save() {
-  commit();
-  if (!file.handle) return saveAs();
+/** Write a file. now: what is known about it. as: ask for a new place. Returns what is known afterwards, or null if nothing was saved. */
+async function write(text, now, { ext, suggested, as = false }) {
+  let handle = as ? null : now.handle;
   try {
-    const now = await file.handle.getFile().catch(() => null);
-    if (now && now.lastModified !== file.stamp && await ask(`${file.name} was changed by someone else since you opened it.\n\n`
-      + "Replace it with your version? Choose No and use Save as to keep both.", { no: "No", yes: "Yes" }) !== "yes") return false;
-    return await saveTo(file.handle);
+    if (handle) {
+      const allowed = await handle.requestPermission?.({ mode: "readwrite" });                      // the browser asks again after a restart
+      if (allowed && allowed !== "granted") throw new Error("The browser was not allowed to write to this file.");
+      const there = await handle.getFile().catch(() => null);
+      if (there && there.lastModified !== now.stamp && await ask(`${now.name} was changed by someone else since you opened it.\n\n`
+        + "Replace it with your version? Choose No and use Save as to keep both.", { no: "No", yes: "Yes" }) !== "yes") return null;
+    } else if (window.showSaveFilePicker) {
+      handle = await pickFile(window.showSaveFilePicker({ id: PICKER.id, suggestedName: suggested,
+        types: [{ description: ext === EXT ? "Block diagram" : "Project with several diagrams", accept: { "application/json": [ext] } }] }));
+      if (!handle) return null;
+    } else {
+      let name = prompt("Save as (goes to your downloads folder)", suggested);
+      if (!name) return null;
+      if (!name.toLowerCase().endsWith(ext)) name += ext;
+      download(new Blob([text], { type: "application/json" }), name);
+      say(`Downloaded ${name}`);
+      return { name, handle: null, stamp: null, saved: new Date() };
+    }
+    const out = await handle.createWritable();
+    await out.write(text);
+    await out.close();
+    say(`Saved ${handle.name}`);
+    return { name: handle.name, handle, stamp: (await handle.getFile()).lastModified, saved: new Date() };
   } catch (error) {
-    await ask(`The diagram was NOT saved to ${file.name}\n\n${error.message}`, { ok: "OK" });
-    return false;
+    await ask(`${now.name || suggested} was NOT saved\n\n${error.message}`, { ok: "OK" });
+    return null;
   }
 }
 
-async function saveTo(handle) {
-  const text = fileText(diagram.toData()), saved = snapshot();
-  const out = await handle.createWritable();
-  await out.write(text);
-  await out.close();
-  file = { name: handle.name, handle, stamp: (await handle.getFile()).lastModified, saved: new Date() };
+const fileName = text => text.replace(/[\\/:*?"<>|\s]+/g, " ").trim().slice(0, 80) || "setup";
+
+/** Save the diagram in front to its own .bdg file. */
+async function saveTab(as = false) {
+  commit();
+  const tab = tabs[active], content = JSON.parse(state), saved = state;
+  const done = await write(fileText(content), file, { ext: EXT, suggested: file.name || fileName(tabLabel(tab)) + EXT, as });
+  if (!done) return false;
+  file = done;
   clean = saved;
+  if (tab.name && as) tab.name = "";                           // the tab is called like its file
+  if (done.handle) keepHandle(tab.id, done.handle);
   updateTitle();
-  say(`Saved ${file.name}`);
+  keep();
   return true;
 }
 
-async function saveAs() {
+/** Save all tabs to one file. */
+async function saveProject(as = false) {
+  stow();
+  const names = tabs.map(tabLabel), content = { active, tabs: tabs.map((tab, n) => ({ name: names[n], diagram: { format: FORMAT, version: VERSION, ...JSON.parse(tab.state) } })) };
+  const done = await write(fileText(content, PROJECT), project, { ext: EXT_PROJECT, suggested: project.name || "project" + EXT_PROJECT, as });
+  if (!done) return false;
+  for (const tab of tabs) tab.clean = tab.state;
+  clean = state;
+  project = { ...done, clean: projectText() };
+  keepProjectHandle();
+  updateTitle();
+  keep();
+  return true;
+}
+
+/** Everything that has a file goes back into it: the diagram in front, and the project if one is open. */
+async function save() {
   commit();
-  const suggestedName = file.name || "setup" + EXT;
-  try {
-    if (window.showSaveFilePicker) {
-      const handle = await pickFile(window.showSaveFilePicker({ ...PICKER, suggestedName }));
-      return handle ? await saveTo(handle) : false;
-    }
-    let name = prompt("Save as (goes to your downloads folder)", suggestedName);
-    if (!name) return false;
-    if (!name.toLowerCase().endsWith(EXT)) name += EXT;
-    download(new Blob([fileText(diagram.toData())], { type: "application/json" }), name);
-    file = { name, handle: null, stamp: null, saved: new Date() };
-    clean = snapshot();
-    updateTitle();
-    say(`Downloaded ${name}`);
-    return true;
-  } catch (error) {
-    await ask(`The diagram was NOT saved\n\n${error.message}`, { ok: "OK" });
-    return false;
+  if (!file.name && !project.name) {
+    if (tabs.filter(tab => !isBlank(tab)).length < 2) return saveTab();
+    const answer = await ask("Save all tabs together as a project, or only the diagram in front?",
+      { all: "All tabs as a project", one: "Only this diagram", cancel: "Cancel" });
+    return answer === "all" ? saveProject() : answer === "one" && saveTab();
   }
+  return (!file.name || await saveTab()) && (!project.name || saveProject());
+}
+
+async function saveAs() {
+  const answer = project.name && await ask("What do you want to save under a new name?",
+    { one: "This diagram", all: "The whole project", cancel: "Cancel" });
+  if (!project.name || answer === "one") return saveTab(true);
+  return answer === "all" && saveProject(true);
 }
 
 function picture() {
@@ -900,9 +1438,11 @@ function picture() {
     say("Nothing to export yet.");
     return null;
   }
-  const footer = !file.name ? "" : `${file.name}, ` + (modified() ? "changed since saving"
-    : `saved ${dateText(file.saved)} ${timeText(file.saved).slice(0, 5)}`);
-  return { ...exportSvg(diagram, footer), name: file.name.replace(/\.bdg$/i, "") || "setup" };
+  const from = file.name ? file : project;
+  const footer = !from.name ? "" : `${from.name}, ` + (modified() || !from.saved ? "changed since saving"
+    : `saved ${dateText(from.saved)} ${timeText(from.saved).slice(0, 5)}`);
+  const names = [tabLabel(tabs[active]), ...parents.map(p => blockName(p.diagram.blocks.get(p.id)))];
+  return { ...exportSvg(diagram, footer), name: fileName(names.join(" - ")) };
 }
 
 async function exportPng() {
@@ -1012,12 +1552,11 @@ async function handoff() {
 
 /** Open a diagram that was copied as text, for example from the answer of an AI agent. */
 async function openText(text) {
-  if (!await mayDiscard()) return;
   try {
-    reset(parseFile(text));
-    clean = "";                                                // it is not in any file yet
-    updateTitle();
-    say("Diagram opened from the clipboard. Save it to keep it.");
+    const read = parseFile(text);
+    if (read.project) await openProject(read, NO_FILE);
+    else addTab(read.tabs[0].content, { unsaved: true });
+    say("Opened from the clipboard. Save it to keep it in a file.");
   } catch (error) {
     await ask(`Could not open the copied diagram\n\n${error.message}`, { ok: "OK" });
   }
@@ -1026,8 +1565,12 @@ async function openText(text) {
 // ---------------------------------------------------------------- commands
 
 const COMMANDS = {
-  async new() { if (await mayDiscard()) reset(EMPTY); },
-  open, save, saveAs, exportPdf, exportPng, exportSvg: exportSvgFile, fit, handoff, snapLabels, releaseLabels,
+  new() {
+    stow();
+    tabs.push(makeTab(EMPTY));
+    activate(tabs.length - 1);
+  },
+  open, save, saveAs, saveProject: () => saveProject(), makeBlock, editCircuit: () => editCircuit(), exportPdf, exportPng, exportSvg: exportSvgFile, fit, handoff, snapLabels, releaseLabels,
   undo() { commit(); step(undoStack, redoStack); },
   redo() { commit(); step(redoStack, undoStack); },            // a pending change ends the redo history
   rotate() { eachBlock(b => b.turn()); },
@@ -1040,8 +1583,12 @@ const COMMANDS = {
   editNote: focusNote,
   resetRoute,
   help() { $("help").showModal(); },
-  async example() {
-    if (await mayDiscard()) reset(checkContent(EXAMPLE));
+  example() {
+    addTab(checkContent(EXAMPLE));
+    const first = active;
+    addTab(checkContent(CIRCUIT_EXAMPLE));
+    goTo(first);
+    say("Two examples opened: a setup, and a circuit inside a block in the tab next to it.");
   },
 };
 
@@ -1131,6 +1678,8 @@ sheet.addEventListener("contextmenu", event => {
   const entries = !item ? { paste: "Paste", selectAll: "Select all", fit: "Fit diagram" } : {
     ...(single() && { editNote: "Edit note" }),
     ...(item instanceof Wire && item.d.via.length && single() && { resetRoute: "Reset route" }),
+    ...(single() && item instanceof Block && item.d.circuit && { editCircuit: "Edit circuit" }),
+    ...(item instanceof Block && !Diagram.isLabel(item) && { makeBlock: "Put into a new block" }),
     ...(canSnapMany() && { snapLabels: "Snap label to block" }),
     ...(single() && item instanceof Block && Diagram.isLabel(item) && (item.d.follow ? { releaseLabels: "Unsnap label" }
       : { snapLabels: "Snap to nearest block" })),
@@ -1152,8 +1701,15 @@ document.addEventListener("pointerdown", event => { if (!$("context").contains(e
 
 // ---------------------------------------------------------------- start
 
-window.addEventListener("beforeunload", event => { if (modified()) event.preventDefault(); });
+window.addEventListener("beforeunload", event => {
+  if (!kept && tabs.some((tab, n) => (n === active ? modified() : tab.state !== tab.clean))) event.preventDefault();
+});
 window.addEventListener("error", event => say(`Something went wrong. Save your diagram under a new name. (${event.message})`));
 window.addEventListener("unhandledrejection", event => say(`Something went wrong. Save your diagram under a new name. (${event.reason?.message})`));
-reset(EMPTY);
-document.fonts?.ready.then(fit);
+tabs = [];
+tabs.push(makeTab(EMPTY));
+activate(0);
+const ready = restore().catch(error => {
+  kept = false;
+  say(`This browser does not keep your work: ${error.message}`);
+});
