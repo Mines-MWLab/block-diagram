@@ -327,6 +327,11 @@ const LIBRARY = {
    "- rf L in; - rf R out; - rf R out"
   ],
   [
+   "Resistive RF divider",
+   "rdivider",
+   "- rf L in; - rf R out; - rf R out"
+  ],
+  [
    "RF combiner",
    "combine",
    "- rf L in; - rf L in; - rf R out"
@@ -594,7 +599,7 @@ const GENERIC_DOMAIN = {
  "Generic control block": "control"
 };
 const GLYPH_H = 24;
-const DIRECTIONAL = new Set(["amp", "antenna", "aom", "balun", "bpd", "bs", "combine", "coupler", "dcblock", "diode", "fiber", "isolator", "laser", "lens", "mirror", "mzm", "pd", "plates", "polarizer", "split", "switch", "tap", "tee", "term", "wilkinson"]);
+const DIRECTIONAL = new Set(["amp", "antenna", "aom", "balun", "bpd", "bs", "combine", "coupler", "dcblock", "diode", "fiber", "isolator", "laser", "lens", "mirror", "mzm", "pd", "plates", "polarizer", "rdivider", "split", "switch", "tap", "tee", "term", "wilkinson"]);
 const GLYPHS = {
  "amp": "<polyline points=\"-17,0 -9,0\"/><polygon points=\"-9,-11 -9,11 10,0\"/><polyline points=\"10,0 17,0\"/>",
  "antenna": "<polyline points=\"-17,8 0,8 0,-10\"/><polyline points=\"-9,-10 0,0 9,-10 -9,-10\"/>",
@@ -634,6 +639,7 @@ const GLYPHS = {
  "polarizer": "<polyline points=\"-17,0 17,0\"/><ellipse cx=\"0\" cy=\"0\" rx=\"4\" ry=\"11\"/><polyline points=\"0,7 0,-8\"/><polyline points=\"1.44,-5.37 0,-8 -1.44,-5.37\"/>",
  "polctrl": "<ellipse cx=\"-11\" cy=\"-2\" rx=\"4.5\" ry=\"8\"/><ellipse cx=\"0\" cy=\"-2\" rx=\"4.5\" ry=\"8\"/><ellipse cx=\"11\" cy=\"-2\" rx=\"4.5\" ry=\"8\"/><polyline points=\"-17,8 17,8\"/>",
  "probe": "<polyline points=\"-17,-6 -6,-6 4,2\"/><polyline points=\"4,-3 13,-3\"/><polyline points=\"4,2 13,2\"/><polyline points=\"4,7 13,7\"/><polyline points=\"4,-3 4,7\"/>",
+ "rdivider": "<polyline points=\"-17,0 -15,0 -14,-3 -12,3 -10,-3 -8,3 -7,0 -1,0\"/><polyline points=\"17,-8 14,-8 13,-11 11,-5 9,-11 7,-5 6,-8 -1,-8 -1,8 6,8 7,5 9,11 11,5 13,11 14,8 17,8\"/>",
  "ring": "<polyline points=\"-17,10 17,10\"/><ellipse cx=\"0\" cy=\"-2\" rx=\"9\" ry=\"9\"/>",
  "scope": "<rect x=\"-17\" y=\"-11\" width=\"34\" height=\"22\" rx=\"2\" ry=\"2\"/><polyline points=\"-14,0 -13.3,-1.85 -12.6,-3.53 -11.9,-4.85 -11.2,-5.71 -10.5,-6 -9.8,-5.71 -9.1,-4.85 -8.4,-3.53 -7.7,-1.85 -7,0 -6.3,1.85 -5.6,3.53 -4.9,4.85 -4.2,5.71 -3.5,6 -2.8,5.71 -2.1,4.85 -1.4,3.53 -0.7,1.85 0,0 0.7,-1.85 1.4,-3.53 2.1,-4.85 2.8,-5.71 3.5,-6 4.2,-5.71 4.9,-4.85 5.6,-3.53 6.3,-1.85 7,0 7.7,1.85 8.4,3.53 9.1,4.85 9.8,5.71 10.5,6 11.2,5.71 11.9,4.85 12.6,3.53 13.3,1.85 14,0\"/>",
  "sine": "<ellipse cx=\"0\" cy=\"0\" rx=\"11\" ry=\"11\"/><polyline points=\"-7,0 -6.65,0.78 -6.3,1.55 -5.95,2.27 -5.6,2.94 -5.25,3.54 -4.9,4.05 -4.55,4.46 -4.2,4.76 -3.85,4.94 -3.5,5 -3.15,4.94 -2.8,4.76 -2.45,4.46 -2.1,4.05 -1.75,3.54 -1.4,2.94 -1.05,2.27 -0.7,1.55 -0.35,0.78 0,0 0.35,-0.78 0.7,-1.55 1.05,-2.27 1.4,-2.94 1.75,-3.54 2.1,-4.05 2.45,-4.46 2.8,-4.76 3.15,-4.94 3.5,-5 3.85,-4.94 4.2,-4.76 4.55,-4.46 4.9,-4.05 5.25,-3.54 5.6,-2.94 5.95,-2.27 6.3,-1.55 6.65,-0.78 7,0\"/>",

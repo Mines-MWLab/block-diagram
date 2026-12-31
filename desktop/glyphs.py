@@ -7,7 +7,7 @@ P = QtCore.QPointF
 W, H = 36, 24
 
 # Symbols that point along the signal path: these turn with the block when it is rotated or flipped.
-DIRECTIONAL = {"laser", "amp", "split", "wilkinson", "dcblock", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
+DIRECTIONAL = {"laser", "amp", "split", "wilkinson", "rdivider", "dcblock", "combine", "coupler", "tap", "isolator", "pd", "bpd", "mzm", "aom", "switch",
                "lens", "fiber", "mirror", "bs", "term", "tee", "balun", "diode", "antenna", "polarizer", "plates"}
 
 
@@ -90,6 +90,12 @@ def wilkinson(p):
     _line(p, -17, 0, -10, 0)
     _line(p, 17, -9, -3, -9, -10, 0, -3, 9, 17, 9)
     _line(p, 8, -9, 8, -6, 11, -5, 5, -3, 11, -1, 5, 1, 11, 3, 5, 5, 8, 6, 8, 9)
+
+
+def rdivider(p):
+    """Three resistors that meet in a star."""
+    _line(p, -17, 0, -15, 0, -14, -3, -12, 3, -10, -3, -8, 3, -7, 0, -1, 0)
+    _line(p, 17, -8, 14, -8, 13, -11, 11, -5, 9, -11, 7, -5, 6, -8, -1, -8, -1, 8, 6, 8, 7, 5, 9, 11, 11, 5, 13, 11, 14, 8, 17, 8)
 
 
 def combine(p):
