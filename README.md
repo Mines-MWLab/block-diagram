@@ -20,7 +20,7 @@ There are two versions, and both read and write the same `.bdg` files:
 | Connect two blocks | Drag from a port (small dot or square at the edge) to another port. |
 | Add make, model, settings | Double-click the block and type the note. Connections have notes too. |
 | Change title, shape, symbol, ports | Select the block, use the panel on the right. Works for every block. |
-| Resize a block | Select it, drag the orange corner. |
+| Resize a block | Select it, drag the orange corner. Web version: rotating a resized block swaps its width and height, and text that no longer fits across reads upwards. |
 | Reroute a connection | Drag it to add a bend point. Double-click a bend point to remove it. |
 | Tap an optical line | Web version: drop *In-line optical tap* on the line. *Flip* puts the branch on the other side. |
 | Show crossings as jumps | Web version: with nothing selected, tick *Draw a small jump where connections cross*. |

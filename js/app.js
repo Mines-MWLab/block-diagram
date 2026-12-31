@@ -757,7 +757,7 @@ function finishChange() {
 }
 
 function startResize(block) {
-  const [left, top] = block.box();
+  const [left, top] = block.box(), free = block.d.shape !== "frame" && block.d.shape !== "text";
   return {
     move(e) {
       const [u, v] = toSheet(e);
@@ -765,12 +765,13 @@ function startResize(block) {
         const { natural, pad } = block.frame, scale = (u - left - pad) / Math.max(natural, 40);
         block.d.scale = Math.min(3, Math.max(.25, Math.round(scale * 20) / 20));
       } else {
-        const some = (...sides) => block.d.ports.some(q => sides.includes(q.side)), free = block.d.shape !== "frame" && block.d.shape !== "text";
-        if (free) block.d.tight = true;
+        const some = (...sides) => block.d.ports.some(q => sides.includes(q.side));
+        if (free) block.d.tight = block.d.along = true;
         block.d.w = Math.max(free ? 20 : 40, snap(u - left, free && !some("L", "R") ? 10 : 20));
         block.d.h = Math.max(20, snap(v - top, free && !some("T", "B") ? 10 : 20));
       }
       block.rebuild();
+      if (block.d.along && block.way && block.look !== "symbol") [block.d.w, block.d.h] = [block.w, block.h];      // the size it got, to turn it exactly
       block.d.x = snap(left + block.w / 2);                    // keeps the ports on the grid
       block.d.y = snap(top + block.h / 2);
       diagram.routeBlocks(new Set([block.d.id]));
@@ -1050,7 +1051,7 @@ function fill(field, text) {
 /** Small picture of a symbol as it would look on this block, in the theme of the diagram. "" is no symbol. */
 function glyphThumbnail(block, name) {
   if (!lineTheme()) return name ? glyphIcon(name, block.d.domain) : '<svg width="44" height="30"></svg>';
-  const sample = new Block({ ...block.d, part: "", circuit: null, glyph: name, shape: "rect", title: "", note: "", w: 80, h: 60, angle: 0, mirror: false,
+  const sample = new Block({ ...block.d, tight: false, along: false, part: "", circuit: null, glyph: name, shape: "rect", title: "", note: "", w: 80, h: 60, angle: 0, mirror: false,
     ports: block.d.ports.map(q => ({ ...q, name: "" })) });
   const art = sample.look ? sample.lineSymbol() : sample.outline(`fill="white" stroke="${INK_LINE}" stroke-width="1.5"`);
   const w = Math.max(sample.w + 4, (sample.h + 4) * 44 / 30), h = w * 30 / 44;
@@ -1211,7 +1212,7 @@ function focusNote() {
 /** After a change of the block's data other than its text. */
 function blockChanged() {
   const block = single();
-  block.rebuild();
+  block.portsMoved();
   const dropped = diagram.fixWires(block);
   if (dropped) say(`${dropped} connection(s) removed because the port was removed or changed type`);
   render();

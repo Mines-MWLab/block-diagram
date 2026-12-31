@@ -158,9 +158,12 @@ const LINE_GLYPHS = { laser: RAYS + '<polyline points="-9,0 17,0"/>', cavity: `<
 const OPTICAL_ISOLATOR = '<polyline points="-17,0 8,0"/><polygon points="17,0 6.5,-4 6.5,4" fill="currentColor"/>';   // just an arrow
 const INNER_FRAME = '<rect x="-17" y="-11" width="34" height="22" rx="2" ry="2"/>';     // a box inside the box
 
-/** The box around a symbol as it is drawn, [x, y, width, height], turned with the block: many are much flatter than their field. */
+// Parts of the signal path. In a box resized by hand they run along with it. In others they stay level, as in earlier versions.
+const IN_LINE = new Set(["atten", "cap", "polctrl", "ring", "spool", "vatten"]);
+
+/** The box around a symbol as it is drawn, with its centre: many are much flatter than their field. turned: by a quarter. */
 const glyphBoxes = new Map();
-function glyphBox(art, d) {
+function glyphBox(art, turned) {
   if (!glyphBoxes.has(art)) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.style.cssText = "position:absolute;visibility:hidden";
@@ -170,9 +173,41 @@ function glyphBox(art, d) {
     svg.remove();
     glyphBoxes.set(art, [x, y, width, height].map(v => Math.round(v * 10) / 10));
   }
-  const [x, y, w, h] = glyphBoxes.get(art), sideways = DIRECTIONAL.has(d.glyph) && d.angle % 180;
-  return { x: x + w / 2, y: y + h / 2, w: Math.max(sideways ? h : w, 4), h: Math.max(sideways ? w : h, 4) };
+  const [x, y, w, h] = glyphBoxes.get(art);
+  return { x: x + w / 2, y: y + h / 2, w: Math.max(turned ? h : w, 4), h: Math.max(turned ? w : h, 4) };
 }
+
+const QUARTER = { L: "T", T: "R", R: "B", B: "L" };            // where a quarter turn puts each side
+/** Turn and mirror a point the way a block is. */
+function turnPoint({ angle, mirror }, [x, y]) {
+  const a = angle * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
+  return [(mirror ? -1 : 1) * (x * c - y * s), x * s + y * c];
+}
+
+/** The side where each port of a library block is at first. */
+const HOME = Object.fromEntries(Object.values(LIBRARY).flat().filter(entry => entry[2]).map(([name, , ports]) => [name,
+  Object.fromEntries(ports.split(";").map((entry, n) => ["p" + (n + 1), entry.trim().split(/\s+/)[2]]))]));
+
+/**
+ * How the symbol of a block has to stand to run along with its ports, as { angle, mirror }. That is the way the block was turned,
+ * unless its ports were moved by hand from left and right to top and bottom, or back.
+ */
+function stand(d) {
+  const on = sides => d.ports.filter(q => sides.includes(q.side)), turned = d.angle % 180 !== 0;
+  const path = ([a, b]) => [[a, b], [b, a]].some(([from, to]) => on(from).some(q => q.dir !== "out") && on(to).some(q => q.dir !== "in"));
+  const [own, other] = turned ? ["TB", "LR"] : ["LR", "TB"];
+  if (!(path(other) ? !path(own) : on(other).length && !on(own).length)) return d;
+  const pairs = d.ports.map(q => [(HOME[d.type] || {})[q.id] || { in: "L", out: "R" }[q.dir], q.side]).filter(([home]) => home);
+  const rate = way => pairs.reduce((sum, [home, side]) => {     // how many ports it brings from their first side to where they are
+    const [x, y] = turnPoint(way, SIDE_VEC[home]), [u, v] = SIDE_VEC[side];
+    return sum + x * u + y * v;
+  }, 0);
+  return (turned ? [0, 180] : [90, 270]).flatMap(angle => [{ angle, mirror: false }, { angle, mirror: true }])
+    .reduce((a, b) => (rate(b) > rate(a) ? b : a));
+}
+
+/** Room for the names of these ports, written along their lines. */
+const nameRoom = ports => Math.max(0, ...ports.filter(q => q.name).map(q => textWidth(q.name, "port") + 5));
 
 /** How the line drawing theme shows a block: "symbol", "boxed" (symbol in a box) or "" (box with the title inside). */
 function lineLook(d) {
@@ -196,24 +231,30 @@ class Block {
   }
 
   /** Turn and mirror a point the way the symbol, the shape and the text area are. */
-  turned([x, y]) {
-    const a = this.d.angle * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
-    return [(this.d.mirror ? -1 : 1) * (x * c - y * s), x * s + y * c];
+  turned(point) {
+    return turnPoint(this.d, point);
   }
 
   /** Recompute size, text and ports after any change of the data. */
   rebuild() {
     const d = this.d, sides = {};
     for (const s in SIDES) sides[s] = d.ports.filter(q => q.side === s);
+    this.way = null;
+    this.upright = this.sideways = false;
     if (d.part && PARTS[d.part].ports) return this.sizePart();
     if (d.circuit && d.show_circuit !== false && d.circuit.blocks.length) return this.sizeCircuit();
+    if (d.shape !== "frame" && d.shape !== "text") {
+      const way = stand(d);
+      this.plumb = way.angle % 180 !== 0;                      // the signal runs up or down
+      this.way = d.along ? way : d;
+      this.upright = this.way.angle % 180 !== 0;               // and so does the symbol
+    }
     this.w = Math.max(Math.trunc(d.w), d.tight ? 20 : 40, 20 * Math.max(sides.T.length, sides.B.length));
     this.look = lineTheme() && d.shape !== "frame" && d.shape !== "text" ? lineLook(d) : "";
     this.caption = null;
-    const note = d.show_note ? d.note.trim() : "", titleKey = d.shape === "text" ? "text" : "title";
-    const labelRoom = s => Math.max(0, ...sides[s].filter(q => q.name).map(q => textWidth(q.name, "port") + 5));
+    const note = d.show_note ? d.note.trim() : "";
     if (this.look) {
-      this.sizeLine(sides, labelRoom);
+      this.sizeLine(sides);
       this.placeCaption(sides, note);
       this.shiftCaption();
     } else if (d.shape === "frame") {
@@ -222,24 +263,10 @@ class Block {
       this.noteLines = note ? wrap(note, "note", this.w - 16) : [];
       this.hasGlyph = false;
     } else {
-      const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5];
-      const [p, q] = [this.turned([box[0], box[1]]), this.turned([box[2], box[3]])];
-      const unit = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])];
-      this.hasGlyph = has(GLYPHS, d.glyph) && d.shape !== "text" && !lineTheme();
-      const sideRoom = Math.max(labelRoom("L"), labelRoom("R")), pad = d.shape === "text" ? 0 : 6;
-      this.topRoom = sides.T.some(e => e.name) ? 10 : 0;
-      this.bottomRoom = sides.B.some(e => e.name) ? 10 : 0;
-      const word = Math.max(0, ...d.title.split(/\s+/).map(s => textWidth(s, titleKey))) + 2;
-      this.w = Math.max(this.w, ceil20((Math.min(word, 300) + 2 * pad + 2 * sideRoom) / unit[2]));
-      const inner = this.w * unit[2] - 2 * pad - 2 * sideRoom;
-      this.titleLines = d.title.trim() ? wrap(d.title, titleKey, inner) : [];
-      this.noteLines = note ? wrap(note, "note", inner) : [];
-      this.glyphH = d.tight && this.hasGlyph ? Math.ceil(glyphBox(GLYPHS[d.glyph], d).h) + 2 : GLYPH_H;
-      this.textH = (this.hasGlyph ? this.glyphH + 4 : 0) + this.titleLines.length * lineHeight(titleKey)
-        + this.noteLines.length * lineHeight("note");
-      const need = (this.textH + this.topRoom + this.bottomRoom + (d.shape === "text" ? 0 : 8)) / unit[3];
-      this.h = (d.tight && !sides.T.length && !sides.B.length ? ceil10 : ceil20)(Math.max(Math.trunc(d.h), need, 20 * Math.max(sides.L.length, sides.R.length), 20));
-      this.textBox = [unit[0] * this.w, unit[1] * this.h, unit[2] * this.w, unit[3] * this.h];
+      this.sizeText(sides, note);
+      if (d.along && this.upright) {
+        this.orSideways(sideways => this.sizeText(sideways ? Object.fromEntries(Object.keys(sides).map(s => [QUARTER[s], sides[s]])) : sides, note, sideways));
+      }
     }
     this.ports = new Map();
     for (const s in sides) {
@@ -253,6 +280,54 @@ class Block {
     }
   }
 
+  /**
+   * An upright block can be made as narrow as a lying one can be low: what is written in it then reads upwards. size(true) lays it out
+   * that way, size(false) level, which it is already. It turns if that saves room, or width in a block meant to be at least as high as wide.
+   */
+  orSideways(size) {
+    const { w, h, d } = this;
+    size(true);
+    const wider = this.w - w, higher = this.h - h;
+    if (!(wider <= 0 && higher <= 0 && wider + higher < 0) && !(wider < 0 && d.h >= d.w)) size(false);
+  }
+
+  /** Size of a block with its title inside. sideways: laid out as if the block was lying, with its sides turned to match. */
+  sizeText(sides, note, sideways = false) {
+    const d = this.d, plain = d.shape === "text", key = plain ? "text" : "title", pad = plain ? 0 : 6;
+    const box = TEXT_BOX[d.shape] || [-.5, -.5, .5, .5], [wide, high] = sideways ? [d.h, d.w] : [d.w, d.h];
+    const [p, q] = [[box[0], box[1]], [box[2], box[3]]].map(c => this.turned(c)).map(c => (sideways ? turnPoint({ angle: 90 }, c) : c));
+    const unit = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])];
+    this.hasGlyph = has(GLYPHS, d.glyph) && !plain && !lineTheme();
+    const sideRoom = Math.max(nameRoom(sides.L), nameRoom(sides.R));
+    this.topRoom = sides.T.some(e => e.name) ? 10 : 0;
+    this.bottomRoom = sides.B.some(e => e.name) ? 10 : 0;
+    const word = Math.max(0, ...d.title.split(/\s+/).map(s => textWidth(s, key))) + 2;
+    let w = Math.max(Math.trunc(wide), d.tight ? 20 : 40, 20 * Math.max(sides.T.length, sides.B.length),
+      ceil20((Math.min(word, 300) + 2 * pad + 2 * sideRoom) / unit[2]));
+    if (d.along) w = (sides.L.length + sides.R.length ? ceil20 : ceil10)(w);
+    const inner = w * unit[2] - 2 * pad - 2 * sideRoom;
+    this.titleLines = d.title.trim() ? wrap(d.title, key, inner) : [];
+    this.noteLines = note ? wrap(note, "note", inner) : [];
+    this.glyphH = d.tight && this.hasGlyph ? Math.ceil(glyphBox(GLYPHS[d.glyph], !sideways && this.turnsGlyph()).h) + 2 : GLYPH_H;
+    this.textH = (this.hasGlyph ? this.glyphH + 4 : 0) + this.titleLines.length * lineHeight(key) + this.noteLines.length * lineHeight("note");
+    const need = (this.textH + this.topRoom + this.bottomRoom + (plain ? 0 : 8)) / unit[3];
+    const h = (d.tight && !sides.T.length && !sides.B.length ? ceil10 : ceil20)(Math.max(Math.trunc(high), need, 20 * Math.max(sides.L.length, sides.R.length), 20));
+    this.textBox = [unit[0] * w, unit[1] * h, unit[2] * w, unit[3] * h];
+    this.sideways = sideways;
+    [this.w, this.h] = sideways ? [h, w] : [w, h];
+  }
+
+  /** SVG transform that turns the symbol along the signal path. Symbols with text or a curve stay level. */
+  glyphTurn() {
+    const { glyph, along } = this.d, { angle, mirror } = this.way, follows = along && this.upright && this.look === "boxed";
+    if (DIRECTIONAL.has(glyph) || (follows && glyph === "probe")) return ` scale(${mirror ? -1 : 1} 1) rotate(${angle})`;
+    return follows && IN_LINE.has(glyph) ? " scale(-1 1) rotate(270)" : "";                    // an arrow through it keeps pointing up
+  }
+
+  turnsGlyph() {
+    return this.upright && this.glyphTurn() !== "";
+  }
+
   /** The symbol that the line drawing theme puts into a box. */
   lineArt() {
     const { glyph, ports } = this.d, arrow = glyph === "isolator" && ports.some(q => q.kind === "opt");      // the RF one keeps its usual symbol
@@ -260,7 +335,7 @@ class Block {
   }
 
   /** Size of a block of the line drawing theme that has its title outside. */
-  sizeLine(sides, labelRoom) {
+  sizeLine(sides) {
     const d = this.d, count = Math.max(...Object.values(sides).map(list => list.length));
     this.titleLines = [];
     this.noteLines = [];
@@ -270,20 +345,31 @@ class Block {
     if (this.look === "symbol") {
       const s = Math.max(d.tight ? 20 : 40, ceil20(Math.trunc(d.h)), 20 * count), long = d.glyph === "pd" ? ceil20(s * .6) : ceil20(s * 1.3);
       if (d.glyph === "term") this.w = this.h = ceil20(s * .6);
-      else if (d.glyph === "dcblock") [this.w, this.h] = d.angle % 180 ? [Math.max(ceil20(s * .6), 20 * count), 20] : [20, Math.max(ceil20(s * .6), 20 * count)];
-      else [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : d.angle % 180 ? [s, long] : [long, s];
-    } else if (d.tight) {                                      // resized by hand: as small as symbol and port names allow
-      const upright = sides.T.length + sides.B.length, level = sides.L.length + sides.R.length;
-      const g = glyphBox(this.lineArt(), d), least = .6;       // smaller symbols are hard to read
-      this.w = (level ? ceil20 : ceil10)(Math.max(this.w, 8 + least * g.w + labelRoom("L") + labelRoom("R")));
-      this.h = (upright ? ceil20 : ceil10)(Math.max(Math.trunc(d.h), Math.min(8 + least * g.h + this.topRoom + this.bottomRoom, 40), 20 * Math.max(sides.L.length, sides.R.length)));
-      this.nameRoom = [labelRoom("L"), labelRoom("R")];
+      else if (d.glyph === "dcblock") [this.w, this.h] = this.upright ? [Math.max(ceil20(s * .6), 20 * count), 20] : [20, Math.max(ceil20(s * .6), 20 * count)];
+      else [this.w, this.h] = d.glyph !== "pd" && !LOOPS.has(d.glyph) ? [s, s] : this.upright ? [s, long] : [long, s];
+    } else if (d.tight) {                                      // resized by hand
+      this.sizeSnug(sides);
+      if (d.along && this.upright) this.orSideways(sideways => this.sizeSnug(sides, sideways));
     } else {
-      this.w = Math.max(this.w, ceil20(46 + 2 * Math.max(labelRoom("L"), labelRoom("R"))));
+      this.w = Math.max(this.w, ceil20(46 + 2 * Math.max(nameRoom(sides.L), nameRoom(sides.R))));
       this.h = ceil20(Math.max(Math.trunc(d.h), 40, 20 * Math.max(sides.L.length, sides.R.length)));
     }
     this.textH = 0;
     this.textBox = [-this.w / 2, -this.h / 2, this.w, this.h];
+  }
+
+  /** Size of a box around a symbol, as small as symbol and port names allow. sideways: that of the lying block, turned. */
+  sizeSnug(sides, sideways = false) {
+    const d = this.d, g = glyphBox(this.lineArt(), !sideways && this.turnsGlyph()), least = .6;     // smaller symbols are hard to read
+    const strip = ports => (ports.some(q => q.name) ? 10 : 0), [beside, above] = sideways ? [strip, nameRoom] : [nameRoom, strip];
+    const room = this.room = { L: beside(sides.L), R: beside(sides.R), T: above(sides.T), B: above(sides.B) };
+    const wide = 8 + least * g.w, high = 8 + least * g.h, across = room.L + room.R, down = room.T + room.B;
+    const [w, h] = sideways ? [Math.min(high + across, 40), wide + down]                             // a lying box never has to be higher than 40
+      : d.along && this.upright ? [Math.max(wide + across, nameRoom([...sides.T, ...sides.B]) - 5), high + down]
+        : [wide + across, Math.min(high + down, 40)];
+    this.w = (sides.L.length + sides.R.length ? ceil20 : ceil10)(Math.max(Math.trunc(d.w), 20, 20 * Math.max(sides.T.length, sides.B.length), w));
+    this.h = (sides.T.length + sides.B.length ? ceil20 : ceil10)(Math.max(Math.trunc(d.h), 20, 20 * Math.max(sides.L.length, sides.R.length), h));
+    this.sideways = sideways;
   }
 
   /** Size and ports of a circuit part. */
@@ -429,15 +515,15 @@ class Block {
   lineSymbol() {
     const { w, h } = this, d = this.d, name = d.glyph, pen = `stroke="${INK_LINE}" stroke-width="1.5"`;
     const optical = d.ports.some(q => q.kind === "opt") ? theme.port.opt : INK_LINE;
-    const turn = DIRECTIONAL.has(name) ? ` scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})` : "";
+    const turn = this.glyphTurn();
     if (this.look === "symbol") {
       if (name === "amp") {
-        const points = CORNERS.triangle.map(c => this.turned(c)).map(([x, y]) => n2(x * w) + "," + n2(y * h)).join(" ");
+        const points = CORNERS.triangle.map(c => turnPoint(this.way, c)).map(([x, y]) => n2(x * w) + "," + n2(y * h)).join(" ");
         return `<polygon points="${points}" fill="white" ${pen} stroke-linejoin="round"/>`;
       }
       if (name === "pd") {                                     // flat side towards the light
         const r = Math.max(w, h) * .43;
-        return `<g transform="scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})"><path d="M${n2(-r / 2)} ${n2(-r)}A${n2(r)} ${n2(r)} 0 0 1 `
+        return `<g transform="${turn.trim()}"><path d="M${n2(-r / 2)} ${n2(-r)}A${n2(r)} ${n2(r)} 0 0 1 `
           + `${n2(-r / 2)} ${n2(r)}Z" fill="${INK_LINE}"/></g>`;
       }
       if (name === "term") {                                   // without its own lead: the connection ends at the resistor
@@ -463,10 +549,10 @@ class Block {
     const art = this.lineArt(), colour = name === "laser" ? optical : INK_LINE;
     let out = this.outline(`fill="white" ${pen}`);
     if (d.tight) {                                             // fill the room between the port names
-      const g = glyphBox(art, d), [l, r] = this.nameRoom, room = [w * (box[2] - box[0]) - l - r - 8, h * (box[3] - box[1]) - this.topRoom - this.bottomRoom - 8];
-      const size = Math.max(.2, Math.min(1.8, room[0] / (g.w + (many - 1) * 30), room[1] / g.h));
+      const g = glyphBox(art, this.turnsGlyph()), { L, R, T, B } = this.room;
+      const size = Math.max(.2, Math.min(1.8, (w * (box[2] - box[0]) - L - R - 8) / (g.w + (many - 1) * 30), (h * (box[3] - box[1]) - T - B - 8) / g.h));
       for (let n = 0; n < many; n++) {
-        out += `<g transform="translate(${n2((l - r) / 2 + (n - (many - 1) / 2) * 30 * size)} ${n2((this.topRoom - this.bottomRoom) / 2)}) scale(${n2(size)})${turn} `
+        out += `<g transform="translate(${n2((L - R) / 2 + (n - (many - 1) / 2) * 30 * size)} ${n2((T - B) / 2)}) scale(${n2(size)})${turn} `
           + `translate(${n2(-g.x)} ${n2(-g.y)})">${glyphSvg(art, colour, n2(1.5 / size))}</g>`;
       }
       return out;
@@ -486,7 +572,7 @@ class Block {
     if (this.d.titleAt) this.d.titleAt = [-this.d.titleAt[1] + 0, this.d.titleAt[0]];
     if (this.d.circuit) return this.setCircuit(turnSheet(this.d.circuit, b => b.turn(), (x, y) => [-y, x]));
     this.d.angle = (this.d.angle + (this.d.mirror ? 270 : 90)) % 360;
-    this.movePorts({ L: "T", T: "R", R: "B", B: "L" });
+    this.movePorts(QUARTER);
   }
 
   flip() {
@@ -498,6 +584,16 @@ class Block {
 
   movePorts(table) {
     for (const q of this.d.ports) q.side = table[q.side];
+    this.portsMoved();
+  }
+
+  /** Width and height of a block that was resized by hand change places when its signal runs up or down from now on, or across again. */
+  portsMoved() {
+    const d = this.d;
+    if (d.tight && this.way && (stand(d).angle % 180 !== 0) !== this.plumb) {
+      if (this.look !== "symbol") [d.w, d.h] = d.along ? [d.h, d.w] : [this.h, this.w];
+      d.along = true;
+    }
     this.rebuild();
   }
 
@@ -552,11 +648,12 @@ class Block {
       } else if (this.look) out.push(this.lineSymbol());
       else out.push(this.outline(`fill="${d.domain === "eo" && !line ? "url(#half)" : fill}" stroke="${edge}" stroke-width="${line ? 1.5 : 1.6}"`));
       if (this.caption && !d.titleAt) out.push(this.captionSvg(exporting));
+      if (this.sideways) out.push('<g transform="rotate(-90)">');                            // for all that is written, and the symbol above it
       const [tx, ty, tw, th] = this.look === "circuit" ? [0, 0, 0, 0] : this.textBox;
       let y = ty + this.topRoom + (th - this.topRoom - this.bottomRoom - this.textH) / 2;
       if (this.hasGlyph && !this.look) {
-        const turn = DIRECTIONAL.has(d.glyph) ? ` scale(${d.mirror ? -1 : 1} 1) rotate(${d.angle})` : "";
-        const at = d.tight ? glyphBox(GLYPHS[d.glyph], d) : null;
+        const turn = this.glyphTurn() && (this.sideways ? " rotate(90)" : "") + this.glyphTurn();
+        const at = d.tight ? glyphBox(GLYPHS[d.glyph]) : null;
         out.push(`<g transform="translate(${n2(tx + tw / 2)} ${n2(y + this.glyphH / 2)})${turn}${at ? ` translate(${n2(-at.x)} ${n2(-at.y)})` : ""}">${glyphSvg(d.glyph, edge)}</g>`);
         y += this.glyphH + 4;
       }
@@ -564,7 +661,8 @@ class Block {
         drawLines(this.noteLines, "note", tx, y + this.titleLines.length * lineHeight("title"), tw, "middle", line ? ink : "#3C3C3C"));
       const lift = d.shape === "rect" || d.shape === "rounded" ? 0 : 7;            // keep clear of the lead line
       const named = this.look === "circuit" ? [...this.ports.values()] : ports;
-      for (const q of named.filter(e => e.d.name)) {
+      for (const port of named.filter(e => e.d.name)) {
+        const q = this.sideways ? { d: { ...port.d, side: QUARTER[port.d.side] }, x: -port.y, y: port.x } : port;
         let [x, y0, align] = {
           L: [q.x + 5, q.y - 6 - lift, "start"], R: [q.x - 5, q.y - 6 - lift, "end"],
           T: [q.x, q.y + 3, "middle"], B: [q.x, q.y - 15, "middle"],
@@ -576,6 +674,7 @@ class Block {
         if (this.look === "symbol") [x, y0, align] = this.nameBeside(q);
         out.push(drawLines([q.d.name], "port", x, y0, 0, align, line ? ink : darker(portColour[q.d.kind], 115)));
       }
+      if (this.sideways) out.push("</g>");
     }
     if (selected) out.push(this.selectionSvg());
     out.push(this.portsSvg(line && exporting ? [] : ports, used, exporting));
@@ -1256,7 +1355,8 @@ function checkSheet(content) {
     if (b.part !== undefined && !has(PARTS, b.part)) delete b.part;                  // from a newer version: a plain box
     b.angle = (b.angle % 360 + 360) % 360;
     if (!(Array.isArray(b.titleAt) && b.titleAt.length === 2 && b.titleAt.every(Number.isFinite))) delete b.titleAt;
-    if (b.tight !== true) delete b.tight;                      // from the first resize by hand in this version
+    if (b.tight !== true) delete b.tight;                      // resized by hand: may be as small as its content
+    if (b.along !== true || !b.tight) delete b.along;          // its symbol and text may turn with the ports (since a day later than tight)
     if (b.angle % 90) throw new Error(`Block "${b.title}" has an unknown orientation.`);
     if (!has(SHAPES, b.shape) || !has(DOMAINS, b.domain)) throw new Error(`Block "${b.title}" has an unknown shape or family.`);
     if (isObject(b.circuit)) {
